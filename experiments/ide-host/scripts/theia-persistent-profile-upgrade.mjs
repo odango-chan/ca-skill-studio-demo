@@ -138,10 +138,31 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
   const child=spawn(process.execPath,[smokeScript],{
     cwd:process.cwd(),env,stdio:["ignore","pipe","pipe"]
   });
-  let stdout="",stderr="";
+  let stdout="",stderr="",stdoutPending="";
+  const evidencePrefixes=[
+    "STUDIO_CHROMIUM_PROFILE ",
+    "STUDIO_ACTIVATION_DIAGNOSTICS_CHROMIUM ",
+    "STUDIO_CHROMIUM_OPFS_ROOT ",
+    "STUDIO_PERSISTENT_PROFILE_UPGRADE_OPFS ",
+    "STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED "
+  ];
+  const requiredMarkers=[
+    "STUDIO_WELCOME_REOPEN_CHROMIUM",
+    "STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS",
+    "STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES"
+  ];
+  const evidenceLines=[];
+  const seenMarkers=new Set();
+  const consumeStdoutLine=line=>{
+    for(const prefix of evidencePrefixes)if(line.startsWith(prefix))evidenceLines.push(line);
+    for(const marker of requiredMarkers)if(line.includes(marker))seenMarkers.add(marker);
+  };
   child.stdout.on("data",chunk=>{
     const value=chunk.toString();
     stdout=(stdout+value).slice(-120000);
+    const parts=(stdoutPending+value).split(/\r?\n/);
+    stdoutPending=parts.pop()??"";
+    for(const line of parts)consumeStdoutLine(line);
     process.stdout.write(value);
   });
   child.stderr.on("data",chunk=>{
@@ -153,30 +174,32 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     child.once("error",reject);
     child.once("exit",(code,signal)=>resolveExit({code,signal}));
   });
+  if(stdoutPending)consumeStdoutLine(stdoutPending);
+  const evidenceOutput=evidenceLines.join("\n");
   if(exit.code!==0)
     throw Error(label+" Chromium smoke failed: "+JSON.stringify(exit)+
       "\n"+stderr.slice(-12000));
-  if(!stdout.includes("STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES"))
-    throw Error(label+" did not record the static Pages / Node extension-host acceptance boundary");
-  const profileMarker=parseMarker(stdout,"STUDIO_CHROMIUM_PROFILE ","profile");
+  for(const marker of requiredMarkers)if(!seenMarkers.has(marker))
+    throw Error(label+" did not emit required evidence marker "+marker);
+  const profileMarker=parseMarker(evidenceOutput,"STUDIO_CHROMIUM_PROFILE ","profile");
   if(profileMarker.profileIdentity!==profileIdentity||profileMarker.cleanup!==false)
     throw Error(label+" did not reuse and preserve the exact test profile: "+
       JSON.stringify(profileMarker));
-  const activation=parseMarker(stdout,"STUDIO_ACTIVATION_DIAGNOSTICS_CHROMIUM ",
+  const activation=parseMarker(evidenceOutput,"STUDIO_ACTIVATION_DIAGNOSTICS_CHROMIUM ",
     label+" activation diagnostics");
   if(activation.buildId!==info.sourceSha)
     throw Error(label+" loaded extension build "+activation.buildId+
       " instead of artifact "+info.sourceSha);
-  const opfs=parseMarker(stdout,"STUDIO_CHROMIUM_OPFS_ROOT ",label+" OPFS root");
+  const opfs=parseMarker(evidenceOutput,"STUDIO_CHROMIUM_OPFS_ROOT ",label+" OPFS root");
   if(!Array.isArray(opfs.opfsRootEntries)||opfs.opfsError!==null||
      !opfs.opfsRootEntries.some(entry=>entry.name===".theia"&&entry.kind==="directory"))
     throw Error(label+" did not expose the persisted Theia OPFS root: "+JSON.stringify(opfs));
-  if(!stdout.includes("STUDIO_WELCOME_REOPEN_CHROMIUM"))
+  if(!seenMarkers.has("STUDIO_WELCOME_REOPEN_CHROMIUM"))
     throw Error(label+" did not prove Welcome can be reopened");
-  if(!stdout.includes("STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS"))
+  if(!seenMarkers.has("STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS"))
     throw Error(label+" did not pass same-profile workspace reload");
   if(expectRestored){
-    const restored=parseMarker(stdout,"STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED ",
+    const restored=parseMarker(evidenceOutput,"STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED ",
       "candidate restored-workspace");
     if(restored.buildId!==info.sourceSha||restored.importActionInvoked!==false||
        restored.replacementConfirmationInvoked!==false||
