@@ -165,8 +165,9 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     throw Error(label+" loaded extension build "+activation.buildId+
       " instead of artifact "+info.sourceSha);
   const opfs=parseMarker(stdout,"STUDIO_CHROMIUM_OPFS_ROOT ",label+" OPFS root");
-  if(!Array.isArray(opfs.opfsRootEntries))
-    throw Error(label+" did not record the browser OPFS root entries");
+  if(!Array.isArray(opfs.opfsRootEntries)||opfs.opfsError!==null||
+     !opfs.opfsRootEntries.some(entry=>entry.name===".theia"&&entry.kind==="directory"))
+    throw Error(label+" did not expose the persisted Theia OPFS root: "+JSON.stringify(opfs));
   if(!stdout.includes("STUDIO_WELCOME_REOPEN_CHROMIUM"))
     throw Error(label+" did not prove Welcome can be reopened");
   if(!stdout.includes("STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS"))
@@ -191,6 +192,9 @@ try{
   activeInfo=candidateInfo;
   await probeActiveArtifact(candidateInfo,"candidate");
   const candidate=await runSmoke("candidate-artifact",candidateInfo,{expectRestored:true});
+  if(previous.opfs.workspaceRoot!==candidate.opfs.workspaceRoot)
+    throw Error("Workspace storage root changed across the deployed artifact upgrade: "+
+      JSON.stringify({previous:previous.opfs.workspaceRoot,candidate:candidate.opfs.workspaceRoot}));
   console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_PASS",JSON.stringify({
     previousArtifactSha:previousInfo.sourceSha,
     candidateArtifactSha:candidateInfo.sourceSha,
