@@ -897,6 +897,7 @@ try{
         navExists:!!nav,
         mode:pressed?.textContent?.trim()??null,
         switching:!!nav?.querySelector('button:disabled'),
+        groups:window.__skillStudioFixedEditorLayout?.().tabBarCount,
         buttons:[...(nav?.querySelectorAll('button')??[])].map(button=>({
           text:button.textContent?.trim()??"",
           disabled:button.disabled,
@@ -909,7 +910,7 @@ try{
     return {
       mode:extensionMode??ui?.mode??null,
       switching:diagnostics?.switching??ui?.switching??false,
-      groups:window.__skillStudioFixedEditorLayout?.().tabBarCount,
+      groups:ui?.groups,
       extensionMode:diagnostics?.mode??null,
       nativeShellBridgeSeen:diagnostics?.nativeShellBridgeSeen??null,
       consoleEditor:diagnostics?.consoleEditor??null,
