@@ -216,9 +216,9 @@ jobs:
           import {readFileSync,appendFileSync} from "node:fs";
           const info=JSON.parse(readFileSync(process.argv[2],"utf8"));
           if(info.schemaVersion!==2||! /^[0-9a-f]{40}$/.test(info.sourceSha??"")||
-             info.workflowSha!==info.sourceSha||!/^\\d+$/.test(String(info.workflowRunId??"")))
+             info.workflowSha!==info.sourceSha||!/^\d+$/.test(String(info.workflowRunId??"")))
             throw new Error("Live Pages build-info.json has no exact deployed artifact identity: "+JSON.stringify(info));
-          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\\nrun_id="+info.workflowRunId+"\\n");
+          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\nrun_id="+info.workflowRunId+"\n");
           console.log("STUDIO_PREVIOUS_DEPLOYED_PAGES_IDENTITY",JSON.stringify(info));
           NODE
       - name: Download exact previously deployed Pages artifact
