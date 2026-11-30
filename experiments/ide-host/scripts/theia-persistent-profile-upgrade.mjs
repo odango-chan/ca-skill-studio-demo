@@ -124,7 +124,7 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     THEIA_BASE_PATH:basePath,
     THEIA_CHROME_PROFILE:profile,
     THEIA_EXPECT_RESTORED_PROFILE:expectRestored?"1":"0",
-    THEIA_SKIP_NEWER_AI_AUTHORING_ACCEPTANCE:expectRestored?"0":"1",
+    THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE:"1",
     THEIA_CLEAN_CHROME_PROFILE:"0",
     THEIA_REQUIRE_WEBVIEW:"1",
     THEIA_REQUIRE_BROWSER_LSP:"1",
@@ -156,6 +156,8 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
   if(exit.code!==0)
     throw Error(label+" Chromium smoke failed: "+JSON.stringify(exit)+
       "\n"+stderr.slice(-12000));
+  if(!stdout.includes("STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES"))
+    throw Error(label+" did not record the static Pages / Node extension-host acceptance boundary");
   const profileMarker=parseMarker(stdout,"STUDIO_CHROMIUM_PROFILE ","profile");
   if(profileMarker.profileIdentity!==profileIdentity||profileMarker.cleanup!==false)
     throw Error(label+" did not reuse and preserve the exact test profile: "+
@@ -189,8 +191,6 @@ let completed=false;
 try{
   await probeActiveArtifact(previousInfo,"previous");
   const previous=await runSmoke("previous-deployed-artifact",previousInfo);
-  if(!previous.stdout.includes("STUDIO_AI_AUTHORING_ACCEPTANCE_SKIPPED_OLD_RELEASE"))
-    throw Error("Previous release did not explicitly record the candidate-only AI Authoring test boundary");
   activeRoot=candidateRoot;
   activeInfo=candidateInfo;
   await probeActiveArtifact(candidateInfo,"candidate");
