@@ -1131,12 +1131,14 @@ export async function runWorkbenchAcceptance({
           const r=node.getBoundingClientRect();return r.width>150&&r.height>100;
         });
       const lines=[...(editor?.querySelectorAll('.view-lines .view-line')??[])];
-      const line=lines.find(node=>node.textContent.replace(/\\u00a0/g,' ')
-        .includes('predicate: establishment.request.supported'));
+      const normalize=value=>String(value??'').replace(/\\u00a0/g,' ').trim();
+      const line=lines.find(node=>normalize(node.textContent).includes('predicate:'));
+      const match=normalize(line?.textContent).match(/predicate:\\s*["']?([^\\s,"']+)/);
+      const tokenText=match?.[1]??null;
       const span=[...(line?.querySelectorAll('span')??[])].find(node=>
-        node.textContent.replace(/\\u00a0/g,' ').trim()==='establishment.request.supported');
+        normalize(node.textContent)===tokenText);
       return {visible:!!editor&&editor.getBoundingClientRect().width>150,
-        lineText:line?.textContent??null,text:span?.textContent??null,
+        lineText:line?.textContent??null,tokenText,text:span?.textContent??null,
         color:span?getComputedStyle(span).color:null,className:span?.className??null};
     })()`);
     const outcomeMarker=await nativeCommand("skillStudio.internal.revealSemanticColorAcceptance");
