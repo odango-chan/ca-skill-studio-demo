@@ -245,6 +245,10 @@ jobs:
           path: compiler-source
           token: ${{ secrets.CA_SKILL_COMPILER_READ_TOKEN }}
           persist-credentials: false
+      - name: Go 1.26.6 for the previous release Compiler WASM build
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.6"
       - name: Verify and build the previous release Compiler assets
         working-directory: compiler-source
         run: |
@@ -266,7 +270,7 @@ jobs:
           node experiments/ide-host/scripts/prepare-theia-static-preview.mjs
           node experiments/ide-host/scripts/prepare-theia-brand.mjs experiments/ide-host/theia-online/lib/frontend
           node experiments/ide-host/scripts/compose-pages-release.mjs --theia experiments/ide-host/theia-online/lib/frontend --output dist --site-root .
-          EXPECTED_SOURCE_SHA="${{ steps.previous.outputs.sha }}" node experiments/ide-host/scripts/write-pages-build-info.mjs --source . --output dist/build-info.json
+          cp "$RUNNER_TEMP/previous-pages-build-info.json" dist/build-info.json
       - name: Download exact candidate Pages artifact from this workflow run
         uses: actions/download-artifact@v4
         with:
