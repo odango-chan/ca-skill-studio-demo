@@ -18,6 +18,8 @@ const origin="http://127.0.0.1:"+port;
 const url=origin+basePath+"/";
 const expectedPrevious=process.env.THEIA_EXPECTED_PREVIOUS_SHA??"";
 const expectedCandidate=process.env.THEIA_EXPECTED_CANDIDATE_SHA??"";
+const expectedPreviousRunId=process.env.THEIA_EXPECTED_PREVIOUS_RUN_ID??"";
+const expectedCandidateRunId=process.env.THEIA_EXPECTED_CANDIDATE_RUN_ID??"";
 const smokeScript=resolve("experiments/ide-host/scripts/theia-browser-smoke.mjs");
 
 const readBuildInfo=async(root,label)=>{
@@ -37,6 +39,12 @@ if(expectedPrevious&&previousInfo.sourceSha!==expectedPrevious)
 if(expectedCandidate&&candidateInfo.sourceSha!==expectedCandidate)
   throw Error("Candidate source SHA mismatch: expected "+expectedCandidate+
     " but artifact records "+candidateInfo.sourceSha);
+if(expectedPreviousRunId&&String(previousInfo.workflowRunId)!==String(expectedPreviousRunId))
+  throw Error("Downloaded previous artifact workflow run mismatch: expected "+expectedPreviousRunId+
+    " but artifact records "+previousInfo.workflowRunId);
+if(expectedCandidateRunId&&String(candidateInfo.workflowRunId)!==String(expectedCandidateRunId))
+  throw Error("Downloaded candidate artifact workflow run mismatch: expected "+expectedCandidateRunId+
+    " but artifact records "+candidateInfo.workflowRunId);
 if(previousInfo.sourceSha===candidateInfo.sourceSha)
   throw Error("Persistent-profile upgrade must compare two distinct artifact source SHAs");
 if(!existsSync(smokeScript))throw Error("Theia Chromium smoke script is missing: "+smokeScript);
@@ -48,8 +56,10 @@ const profileIdentity=createHash("sha256").update(profile).digest("hex").slice(0
 console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_BASELINE",JSON.stringify({
   previousArtifactSha:previousInfo.sourceSha,
   previousWorkflowRunId:previousInfo.workflowRunId,
+  expectedPreviousWorkflowRunId:expectedPreviousRunId||null,
   candidateArtifactSha:candidateInfo.sourceSha,
   candidateWorkflowRunId:candidateInfo.workflowRunId,
+  expectedCandidateWorkflowRunId:expectedCandidateRunId||null,
   origin,basePath,url,profileIdentity,
   profileCreatedByTest:true,
   profileReusedAcrossPhases:true
