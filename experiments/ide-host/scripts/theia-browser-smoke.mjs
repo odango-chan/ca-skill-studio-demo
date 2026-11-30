@@ -6,7 +6,7 @@ import {createServer} from "node:http";
 import {createHash} from "node:crypto";
 import {zipPackage} from "../../../site/zip.mjs";
 import {createReadStream,existsSync} from "node:fs";
-import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
+import {mkdir,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {spawn} from "node:child_process";
 import {tmpdir} from "node:os";
 import {extname,join,resolve,sep} from "node:path";
@@ -17,6 +17,7 @@ const basePath=(process.env.THEIA_BASE_PATH||"").replace(/\/+$/,"");
 const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
+const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
 const requireEditor=Boolean(externalUrl)||requireWebview;
 const chrome=process.env.CHROME_BIN||
   ["/usr/bin/google-chrome","/usr/bin/google-chrome-stable","/usr/bin/chromium"].find(existsSync);
@@ -88,7 +89,14 @@ if(server){
   }));
 }
 const url=externalUrl||("http://127.0.0.1:"+server.address().port+basePath+"/");
-const profile=await mkdtemp(join(tmpdir(),"theia-online-chrome-"));
+const suppliedProfile=process.env.THEIA_CHROME_PROFILE;
+const profile=suppliedProfile?resolve(suppliedProfile):await mkdtemp(join(tmpdir(),"theia-online-chrome-"));
+const removeProfile=!suppliedProfile||process.env.THEIA_CLEAN_CHROME_PROFILE==="1";
+if(suppliedProfile)await mkdir(profile,{recursive:true});
+console.log("STUDIO_CHROMIUM_PROFILE",JSON.stringify({
+  profileIdentity:createHash("sha256").update(profile).digest("hex").slice(0,16),
+  provided:Boolean(suppliedProfile),cleanup:removeProfile
+}));
 const child=spawn(chrome,["--headless=new","--no-sandbox","--disable-gpu",
   "--disable-dev-shm-usage","--no-first-run","--no-default-browser-check",
   "--disable-background-networking","--disable-extensions",
@@ -353,6 +361,16 @@ try{
   })`);
   // Theia does not render built-in Explorer viewsWelcome without a folder.
   // Inspect the real first-run Webview editor in a live Chromium frame.
+  if(expectRestoredProfile){
+    await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      const key=[...(c?._bindingDictionary?._map?.keys?.()??[])].find(k=>
+        typeof k==='function'&&k.prototype?.executeCommand&&
+        k.prototype?.registerCommand&&k.prototype?.getCommand);
+      if(!key)throw Error("Restored profile has no native command registry");
+      return c.get(key).executeCommand("skillStudio.showWelcome");
+    })()`);
+  }
   let welcome=null,welcomeFrameId=null;
   for(let attempt=0;attempt<50&&!welcome;attempt++){
     const tree=await command('Page.getFrameTree');
@@ -663,7 +681,59 @@ try{
   // The Command Palette action exists, but run the same command through the
   // Welcome Webview to verify instant, visible acknowledgment before import.
   // The click DOM event is synchronous; the extension-host RPC is asynchronous.
-  if(!welcomeFrameId)throw Error("Welcome Webview frame disappeared before import");
+  let exampleLoadReady=false;
+  if(expectRestoredProfile){
+    let restoredStartup=null;
+    for(let attempt=0;attempt<120;attempt++){
+      try{
+        restoredStartup=await evalJS(`(async()=>{
+          const c=window.theia?.container;
+          if(!c)return null;
+          const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(k=>
+            typeof k==='function'&&k.prototype?.executeCommand&&
+            k.prototype?.registerCommand&&k.prototype?.getCommand);
+          if(!key)return null;
+          const commands=c.get(key);
+          const identity=await commands.executeCommand("skillStudio.internal.workspaceIdentityAcceptance");
+          const activation=await commands.executeCommand("skillStudio.showActivationDiagnostics");
+          return {identity,activation};
+        })()`);
+        const identity=restoredStartup?.identity;
+        const inventory=restoredStartup?.activation?.packageInventory;
+        if(identity?.workspaceName==="skill-studio-demo"&&
+           identity?.workspaceFile===null&&identity?.workspaceFolders?.length===1&&
+           identity?.contractCurrentShape===true&&identity?.procedureCurrentShape===true&&
+           identity?.exampleInterface?.status==="READY"&&
+           identity?.exampleInterface?.lockedDependencyCount===3&&
+           inventory?.state==="ready"&&inventory?.packages?.length===3)break;
+      }catch{restoredStartup=null;}
+      await sleep(200);
+    }
+    const identity=restoredStartup?.identity;
+    const activation=restoredStartup?.activation;
+    if(identity?.workspaceName!=="skill-studio-demo"||
+       identity?.workspaceFile!==null||identity?.workspaceFolders?.length!==1||
+       identity?.contractCurrentShape!==true||identity?.procedureCurrentShape!==true||
+       identity?.exampleInterface?.status!=="READY"||
+       identity?.exampleInterface?.lockedDependencyCount!==3||
+       activation?.packageInventory?.state!=="ready"||
+       activation?.packageInventory?.packages?.length!==3||
+       activation?.failures?.length)
+      throw Error("The candidate artifact did not restore the previous Example workspace without re-import: "+
+        JSON.stringify({identity,activation}).slice(0,4200));
+    console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED",JSON.stringify({
+      workspaceName:identity.workspaceName,root:identity.root,
+      workspaceFolders:identity.workspaceFolders,
+      contractCurrentShape:identity.contractCurrentShape,
+      procedureCurrentShape:identity.procedureCurrentShape,
+      lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
+      packageInventory:activation.packageInventory.packages.map(item=>item.name),
+      buildId:activation.buildId,
+      importActionInvoked:false,replacementConfirmationInvoked:false
+    }));
+    exampleLoadReady=true;
+  }else{
+    if(!welcomeFrameId)throw Error("Welcome Webview frame disappeared before import");
   const importWorld=await command("Page.createIsolatedWorld",{
     frameId:welcomeFrameId,worldName:"studio-example-import-acknowledgment",
     grantUniveralAccess:true
@@ -702,7 +772,6 @@ try{
   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   // Both hosts must confirm the explicitly opened workspace and 5GC Procedure.
-  let exampleLoadReady=false;
   for(let attempt=0;attempt<100;attempt++){
     exampleLoadReady=await evalJS(`[...document.querySelectorAll(
       '.theia-notification-list-item,.theia-notification-message'
@@ -732,6 +801,7 @@ try{
     })`);
     throw Error("The explicit example import did not open its project and 5GC Procedure: "+
       JSON.stringify(startupDiagnostics).slice(0,3200));
+  }
   }
   const studioCommand=(id,...args)=>evalJS(`(() => {
     const c=window.theia.container;
@@ -769,8 +839,10 @@ try{
       if(initialMode?.mode==='AI Workbench' && initialMode.groups===1)break;
       await sleep(100);
     }
-    if(initialMode?.mode!=='AI Workbench' || initialMode.groups!==1)
-      throw Error("Fresh Studio profile did not open AI Workbench: "+JSON.stringify(initialMode));
+    const allowedModes=expectRestoredProfile?["AI Workbench","Console"]:["AI Workbench"];
+    if(!allowedModes.includes(initialMode?.mode)||initialMode.groups!==1)
+      throw Error("Studio profile did not restore one supported workspace mode: "+JSON.stringify(initialMode));
+    if(initialMode.mode!=="AI Workbench")await switchWorkspaceMode('AI Workbench');
     await switchWorkspaceMode('Console');
     console.log("STUDIO_WORKSPACE_MODE_DEFAULT_CHROMIUM_PASS");
   }
@@ -884,6 +956,12 @@ try{
   console.log("STUDIO_EXAMPLE_DEPENDENCIES_READY_CHROMIUM",JSON.stringify(
     identity.exampleInterface
   ));
+  if(expectRestoredProfile)console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_OPFS",JSON.stringify({
+    workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
+    workspaceFolders:identity.workspaceFolders,
+    dependencyIds:identity.exampleInterface.dependencyIds??null,
+    lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
+  }));
   const frameTree=await command("Page.getFrameTree");
   const frames=[];
   const walkFrames=node=>{
@@ -1120,7 +1198,8 @@ try{
     (message.includes("Example project opened: skill-studio-demo/")&&
      message.includes("CA-SL current Procedure is open (DRAFT / NOT_QUALIFIED)")&&
      message.includes("Imported 18 current CA-SL Skill files")));
-  if(!importedNotification||!afterImport.explorerText.includes("skills")||
+  if((!expectRestoredProfile&&!importedNotification)||
+     !afterImport.explorerText.includes("skills")||
      !afterImport.explorerText.includes("establish-pdu-session-mas"))
     throw Error("Theia did not open the current CA-SL Example project: "+
       JSON.stringify({afterImport,registeredCommands}).slice(0,3500));
@@ -2637,7 +2716,7 @@ try{
   if(ws?.readyState===1){void command("Browser.close").catch(()=>{});await sleep(700);}
   ws?.close();child.kill("SIGKILL");
   if(server?.listening){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-  await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
+  if(removeProfile)await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
 }
 // Exact-head CI note: assert YAML and Python TextMate tokens in both Theia hosts.
 
