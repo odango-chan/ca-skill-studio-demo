@@ -18,8 +18,8 @@ const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
 const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
-const skipNewerAiAuthoringAcceptance=
-  process.env.THEIA_SKIP_NEWER_AI_AUTHORING_ACCEPTANCE==="1";
+const skipBackendOnlyAiAuthoringAcceptance=
+  process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
 const requireEditor=Boolean(externalUrl)||requireWebview;
 const chrome=process.env.CHROME_BIN||
   ["/usr/bin/google-chrome","/usr/bin/google-chrome-stable","/usr/bin/chromium"].find(existsSync);
@@ -1668,7 +1668,7 @@ try{
     console.log("STUDIO_WORKSPACE_MODE_DIRTY_BUFFER_CHROMIUM_PASS");
   }
   let aiAuthoringEvidence=null;
-  if(requireEditor&&externalUrl&&!skipNewerAiAuthoringAcceptance){
+  if(requireEditor&&externalUrl&&!skipBackendOnlyAiAuthoringAcceptance){
     const nativeCommand=async(id,...args)=>evalJS(
       "(async()=>{const c=window.theia.container;"+
       "const key=[...c._bindingDictionary._map.keys()].find(k=>"+
@@ -2535,12 +2535,12 @@ try{
       }catch{}
       await new Promise(resolve=>positiveGateway.close(resolve));
     }
-  }else if(requireEditor&&externalUrl&&skipNewerAiAuthoringAcceptance){
-    console.log("STUDIO_AI_AUTHORING_ACCEPTANCE_SKIPPED_OLD_RELEASE",JSON.stringify({
-      reason:"previous deployed release predates the candidate-only Gateway acceptance command",
+  }else if(requireEditor&&externalUrl&&skipBackendOnlyAiAuthoringAcceptance){
+    console.log("STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES",JSON.stringify({
+      reason:"GitHub Pages uses the browser-only extension host; this acceptance command is registered only in the Node extension host",
       command:"skillStudio.internal.configureAiGatewayAcceptance",
-      previousReleaseOnly:true,
-      candidateReleaseMustRunFullAcceptance:true
+      staticPagesOnly:true,
+      backendBrowserHostMustRunFullAcceptance:true
     }));
   }
   if(requireEditor){
