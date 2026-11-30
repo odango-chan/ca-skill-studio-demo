@@ -1095,6 +1095,9 @@ try{
     dependencyIds:identity.exampleInterface.dependencyIds??null,
     lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
   }));
+  // A restored profile may reopen a Contract or the AI review tab. Select the
+  // default Procedure explicitly before asserting its Preview graph.
+  if(requireEditor)await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
   const readWebviewFrames=async()=>{
     const tree=await command("Page.getFrameTree");
     const currentFrames=[];
