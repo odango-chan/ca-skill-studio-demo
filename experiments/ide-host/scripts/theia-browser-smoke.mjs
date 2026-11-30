@@ -879,6 +879,17 @@ try{
       typeof k==='function'&&k.prototype?.executeCommand&&k.prototype?.getCommand);
     return c.get(key).executeCommand(${JSON.stringify(id)},...${JSON.stringify(args)});
   })()`);
+  if(requireEditor){
+    let initialIdentity=null;
+    for(let attempt=0;attempt<30;attempt++){
+      initialIdentity=await studioCommand("skillStudio.internal.workspaceIdentityAcceptance");
+      if(initialIdentity?.defaultProcedure)break;
+      await sleep(100);
+    }
+    if(!initialIdentity?.defaultProcedure)
+      throw Error("Could not resolve the default Procedure before opening AI Workbench");
+    await studioCommand("skillStudio.openProcedure",initialIdentity.defaultProcedure);
+  }
   const readWorkspaceMode=async()=>{
     const diagnostics=await evalJS(`(async()=>{
       const c=window.theia?.container;
