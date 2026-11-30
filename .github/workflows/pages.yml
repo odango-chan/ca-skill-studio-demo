@@ -182,7 +182,7 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: main-source/dist
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
   persistent-profile-upgrade:
     if: github.event_name == 'pull_request'
