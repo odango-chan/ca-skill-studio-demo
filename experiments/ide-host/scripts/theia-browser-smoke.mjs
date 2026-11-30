@@ -836,7 +836,9 @@ try{
     let initialMode;
     for(let attempt=0;attempt<100;attempt++){
       initialMode=await readWorkspaceMode();
-      if(initialMode?.mode==='AI Workbench' && initialMode.groups===1)break;
+      if((expectRestoredProfile
+          ?["AI Workbench","Console"].includes(initialMode?.mode)
+          :initialMode?.mode==='AI Workbench')&&initialMode.groups===1)break;
       await sleep(100);
     }
     const allowedModes=expectRestoredProfile?["AI Workbench","Console"]:["AI Workbench"];
@@ -958,6 +960,7 @@ try{
   ));
   console.log("STUDIO_CHROMIUM_OPFS_ROOT",JSON.stringify({
     workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
+    opfsError:afterImport.opfsError??null,
     workspaceFolders:identity.workspaceFolders,
     lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
   }));
@@ -2718,8 +2721,18 @@ try{
   }
   throw error;
 }finally{
-  if(ws?.readyState===1){void command("Browser.close").catch(()=>{});await sleep(700);}
-  ws?.close();child.kill("SIGKILL");
+  if(ws?.readyState===1)void command("Browser.close").catch(()=>{});
+  const waitForExit=()=>new Promise(resolveExit=>{
+    if(child.exitCode!==null)return resolveExit();
+    child.once("exit",resolveExit);
+  });
+  await Promise.race([waitForExit(),sleep(5000)]);
+  ws?.close();
+  if(child.exitCode===null){
+    child.kill("SIGTERM");
+    await Promise.race([waitForExit(),sleep(2000)]);
+  }
+  if(child.exitCode===null)child.kill("SIGKILL");
   if(server?.listening){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
   if(removeProfile)await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
 }
