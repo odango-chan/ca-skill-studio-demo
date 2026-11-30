@@ -956,6 +956,11 @@ try{
   console.log("STUDIO_EXAMPLE_DEPENDENCIES_READY_CHROMIUM",JSON.stringify(
     identity.exampleInterface
   ));
+  console.log("STUDIO_CHROMIUM_OPFS_ROOT",JSON.stringify({
+    workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
+    workspaceFolders:identity.workspaceFolders,
+    lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
+  }));
   if(expectRestoredProfile)console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_OPFS",JSON.stringify({
     workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
     workspaceFolders:identity.workspaceFolders,
