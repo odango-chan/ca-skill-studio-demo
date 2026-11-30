@@ -431,6 +431,29 @@ try{
     .every(action=>actions.has(action)))
     throw Error('The first-run welcome editor did not render all project actions: '+
       JSON.stringify(welcome));
+  // Theia fades the preload overlay after restoring the workspace. Do not
+  // mistake a still-intercepting overlay for a broken native menu.
+  let preloadState=null;
+  for(let attempt=0;attempt<120;attempt++){
+    preloadState=await evalJS(`(()=> {
+      const node=document.querySelector('.theia-preload');
+      if(!node)return {ready:true,exists:false};
+      const style=getComputedStyle(node);
+      return {
+        ready:style.display==='none'||style.visibility==='hidden'||
+          style.pointerEvents==='none',
+        exists:true,className:String(node.className??''),
+        display:style.display,visibility:style.visibility,
+        opacity:style.opacity,pointerEvents:style.pointerEvents
+      };
+    })()`);
+    if(preloadState?.ready)break;
+    await sleep(100);
+  }
+  if(!preloadState?.ready)
+    throw Error('Theia preload overlay still intercepts input after startup: '+
+      JSON.stringify(preloadState));
+  console.log('STUDIO_THEIA_PRELOAD_READY_CHROMIUM',JSON.stringify(preloadState));
   // Open the actual Theia/Lumino native SKILL Studio top-level menu.
   const studioMenuPosition=await evalJS(`(()=>{
     const item=[...document.querySelectorAll('.lm-MenuBar-item')].find(x=>
