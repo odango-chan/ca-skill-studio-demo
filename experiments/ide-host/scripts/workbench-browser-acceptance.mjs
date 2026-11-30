@@ -1402,6 +1402,21 @@ export async function runWorkbenchAcceptance({
       const shell=c.get(key);
       const widget=shell.getWidgets('main').find(item=>
         item.id===${JSON.stringify(markdownSourcePair.source.id)});
+      const control=widget?.editor?.getControl?.()??null;
+      const model=control?.getModel?.()??null;
+      const beforeScroll=control?{
+        top:control.getScrollTop?.()??null,left:control.getScrollLeft?.()??null,
+        modelLength:model?.getValueLength?.()??null,
+        modelLineCount:model?.getLineCount?.()??null
+      }:null;
+      // The previous profile may restore a Markdown editor's scroll offsets
+      // against a changed viewport. Re-anchor this acceptance fixture at the
+      // first source line before checking the actual TextMate DOM.
+      if(control&&model&&model.getValueLength()>0){
+        control.setScrollPosition({scrollTop:0,scrollLeft:0});
+        control.revealPosition({lineNumber:1,column:1});
+        control.layout?.();
+      }
       const editor=widget?.node?.querySelector('.monaco-editor')??null;
       const rect=editor?.getBoundingClientRect?.();
       const spans=[...(editor?.querySelectorAll('.view-lines span')??[])];
@@ -1409,7 +1424,10 @@ export async function runWorkbenchAcceptance({
         sourceWidgetFound:Boolean(widget),sourceWidgetId:widget?.id??null,
         sourceDomId:widget?.node?.id??null,tokenCount:spans.length,
         colors:[...new Set(spans.map(node=>getComputedStyle(node).color))],
-        visibleText:editor?.querySelector('.view-lines')?.innerText?.slice(0,160)??''};
+        visibleText:editor?.querySelector('.view-lines')?.innerText?.slice(0,160)??'',
+        beforeScroll,afterScroll:control?{
+          top:control.getScrollTop?.()??null,left:control.getScrollLeft?.()??null
+        }:null};
     })()`);
     if(markdownTextMate?.visible&&markdownTextMate.colors.length>=3)break;
     await sleep(120);
