@@ -135,30 +135,35 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     "const r=active?.getBoundingClientRect();"+
     "return {previous:active?{label:active.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}:null};})()");
   // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
+  // The view may be persisted as collapsed in an upgraded profile. Focus its
+  // generated TreeView command explicitly; focusing only the Explorer container
+  // does not expand a collapsed child view and synthetic header.click() is inert
+  // in Theia's restored ViewContainerPart.
   await invoke('workbench.files.action.focusFilesExplorer');
-  await sleep(400);
-  // A persisted profile can restore the native Explorer with Package Explorer
-  // collapsed. Focus the Explorer first, then expand only this exact view when
-  // its own part is collapsed; do not mistake a hidden view for an empty scan.
+  await invoke('skillStudio.packages.focus');
+  await invoke('skillStudio.refreshPackages');
   const packageExplorerReveal=await evalJS(`(()=>{
     const header=[...document.querySelectorAll('.theia-view-container-part-header')]
       .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
         x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
-    if(!header)return {found:false};
-    const part=header.closest('.part');
+    const part=header?.closest('.part');
     const rect=part?.getBoundingClientRect();
-    const collapsed=header.getAttribute('aria-expanded')==='false'||
-      header.classList.contains('theia-mod-collapsed')||
-      part?.classList.contains('theia-mod-collapsed')||
-      (rect?.height??0)<80;
-    if(collapsed)header.click();
-    return {found:true,collapsed,partHeight:rect?.height??null,
-      headerClass:header.className,ariaExpanded:header.getAttribute('aria-expanded')};
+    const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
+    const visibleNodes=nodes.filter(node=>{
+      const r=node.getBoundingClientRect();
+      return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+        r.right>0&&r.bottom>0;
+    }).length;
+    return {found:Boolean(header),partHeight:rect?.height??null,
+      headerClass:header?.className??null,
+      ariaExpanded:header?.getAttribute('aria-expanded')??null,
+      treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
   })()`);
   console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
-  if(!packageExplorerReveal?.found)
-    throw Error('Native Package Explorer view header is missing after focusing Explorer');
-  await sleep(400);
+  if(!packageExplorerReveal?.found||packageExplorerReveal.visibleNodeCount===0)
+    throw Error('Native Package Explorer view did not become visible after its focus command: '+
+      JSON.stringify(packageExplorerReveal));
+  await sleep(200);
   const readTreeRows=()=>evalJS(
     "(()=>{const header=[...document.querySelectorAll('.theia-view-container-part-header')]"+
     ".find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&"+
@@ -1521,7 +1526,23 @@ export async function runWorkbenchAcceptance({
     "skillStudio.internal.markdownPreviewRevealSourceAcceptance",markdownFixture.uri,1);
   if(markdownRestoreAnchor?.line!==1)
     throw Error("Could not anchor Markdown Source at line 1 before restoring original content");
-  await sleep(120);
+  // revealRange() returns before Theia's visible-range event has necessarily
+  // reached the built-in Markdown worker. Wait until the real editor range is
+  // within the ORIGINAL (shorter) document before replacing the long fixture;
+  // otherwise the worker can call TextDocument.lineAt() with a stale line.
+  let markdownRestoreState=null;
+  for(let attempt=0;attempt<80;attempt++){
+    markdownRestoreState=await nativeCommand(
+      "skillStudio.internal.markdownPreviewSourceStateAcceptance",markdownFixture.uri);
+    const range=markdownRestoreState?.visibleRanges?.[0];
+    if(range?.start===1&&range.end<=markdownFixture.originalLineCount)break;
+    await sleep(50);
+  }
+  const restoreRange=markdownRestoreState?.visibleRanges?.[0];
+  if(restoreRange?.start!==1||restoreRange.end>markdownFixture.originalLineCount)
+    throw Error("Markdown Source viewport did not settle inside the original document before restore: "+
+      JSON.stringify({markdownRestoreState,originalLineCount:markdownFixture.originalLineCount}));
+  await sleep(200);
   await nativeCommand("skillStudio.internal.restoreMarkdownPreviewAcceptance",markdownFixture.uri);
   const restoredMarkdown=await waitStudioMarkdown(view=>
     view.heading?.includes("Establish PDU Session"),

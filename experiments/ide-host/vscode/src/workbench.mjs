@@ -2977,7 +2977,8 @@ export function registerWorkbench(vscode,context,{prepareToolContract,compilerPr
         markdownPreviewAcceptanceOriginals.delete(key);
         throw Error("Could not apply the temporary Markdown Preview fixture");
       }
-      return {uri:key,version:doc.version,lineCount:doc.lineCount};
+      return {uri:key,version:doc.version,lineCount:doc.lineCount,
+        originalLineCount:original.split(/\\r?\\n/).length};
     }));
   context.subscriptions.push(vscode.commands.registerCommand(
     "skillStudio.internal.markdownPreviewLiveUpdateAcceptance",async rawUri=>{
