@@ -7,7 +7,10 @@ import {dirname,join} from "node:path";
 import {prepareExampleOwnerDependency} from "../vscode/src/example-owner-dependency.mjs";
 import {prepareExampleHostContextDependency} from "../vscode/src/example-host-context-dependency.mjs";
 const root="experiments/ide-host/vscode";
-const buildId=JSON.stringify(process.env.GITHUB_SHA??"local");
+// In pull_request workflows GITHUB_SHA is the synthetic merge commit.
+ // Pages build-info records the PR head, so stamp the extension with that same
+ // immutable source identity when the workflow supplies it.
+const buildId=JSON.stringify(process.env.STUDIO_BUILD_ID??process.env.GITHUB_SHA??"local");
 await rm(join(root,"dist"),{recursive:true,force:true});
 await rm(join(root,"media"),{recursive:true,force:true});
 await mkdir(join(root,"dist"),{recursive:true});

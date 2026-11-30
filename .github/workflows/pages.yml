@@ -84,6 +84,8 @@ jobs:
       - name: Build Theia Web extension for default online workbench
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/spike/ide-extension-theia-host'
         working-directory: ide-source
+        env:
+          STUDIO_BUILD_ID: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           npm ci --no-audit --no-fund
           # Browser LSP has two separately locked dependency roots. Without
