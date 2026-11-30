@@ -18,16 +18,16 @@ const PREVIEW_CONTAINER_WIDGET_ID = 'plugin-view-container:workbench.view.extens
 const PREVIEW_VIEW_ID = 'skillStudio.preview';
 const PREVIEW_WIDGET_ID = 'plugin-view:skillStudio.preview';
 
-const AI_WORKBENCH_VIEW = 'skillStudio.aiAuthoring';
+const AI_CHANGE_REVIEW_VIEW = 'skillStudio.aiChangeReview';
 const STUDIO_CHAT_AGENT = Symbol('StudioChatAgent');
 
-function isAiWorkbench(widget: Widget | undefined) {
-    return (widget as (Widget & { viewType?: string }) | undefined)?.viewType === AI_WORKBENCH_VIEW;
+function isAiChangeReview(widget: Widget | undefined) {
+    return (widget as (Widget & { viewType?: string }) | undefined)?.viewType === AI_CHANGE_REVIEW_VIEW;
 }
 
 class StudioEditorManager extends EditorPreviewManager {
     protected override updateCurrentEditor(): void {
-        if (isAiWorkbench(this.shell.getCurrentWidget('main'))) {
+        if (isAiChangeReview(this.shell.getCurrentWidget('main'))) {
             // Theia normally keeps the last native editor as current. Keeping
             // it here suppresses the event when the same editor is revealed
             // again, leaving the VS Code-compatible visible editors stale.
@@ -72,8 +72,8 @@ function createStudioChatAgent(commands: CommandRegistry): ChatAgent {
                 } else {
                     response.response.addContent(new TextChatResponseContentImpl(
                         result.summary + '\n\nCompiler Check · ' + (result.compilerState || 'UNAVAILABLE') +
-                        '\n\n点击顶部 AI Workbench 查看 Change Set 和 Diff。' +
-                        (result.canApply ? '审阅确认后可应用到当前文件。' : '当前候选仅供审阅。')
+                        '\n\n已自动打开 AI Change Review。请在审阅页查看 Change Set、Flow Changes、YAML Diff 和 Validation。' +
+                        (result.canApply ? '正式 Compiler Check 已通过；审阅确认后可应用到当前 Source。' : '当前候选仅供审阅，尚不可应用。')
                     ));
                 }
                 response.complete();
@@ -84,65 +84,24 @@ function createStudioChatAgent(commands: CommandRegistry): ChatAgent {
     };
 }
 
-function addWorkspaceModeControl(app: FrontendApplication, commands: CommandRegistry) {
-    const shell = app.shell;
-    const control = new Widget({ node: document.createElement('nav') });
-    control.id = 'skill-studio-workspace-mode';
-    control.node.setAttribute('aria-label', 'Skill Studio mode');
+function addAiChatLauncher(app: FrontendApplication, commands: CommandRegistry) {
+    const control = new Widget({ node: document.createElement('div') });
+    control.id = 'skill-studio-ai-chat-launcher';
+    control.node.setAttribute('aria-label', 'Skill Studio AI Chat');
     Object.assign(control.node.style, {
-        display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center', padding: '3px 8px',
+        display: 'flex', gap: '4px', alignItems: 'center', padding: '3px 8px',
         background: 'var(--theia-titleBar-activeBackground)'
-    });
-    const modes = [
-        { title: 'AI Workbench', command: 'skillStudio.openAiAuthoring' },
-        { title: 'Console', command: 'skillStudio.openConsole' }
-    ];
-    const buttons = modes.map(({ title, command }) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = title;
-        Object.assign(button.style, {
-            font: 'inherit', padding: '3px 10px', cursor: 'pointer',
-            color: 'var(--theia-button-secondaryForeground)', border: '1px solid transparent',
-            borderRadius: '3px'
-        });
-        button.onclick = async () => {
-            buttons.forEach(item => { item.disabled = true; });
-            try {
-                await commands.executeCommand(command);
-            } catch (error) {
-                console.warn('Skill Studio mode could not be opened:', error);
-            } finally {
-                buttons.forEach(item => { item.disabled = false; });
-                update();
-            }
-        };
-        control.node.appendChild(button);
-        return button;
     });
     const chat = document.createElement('button');
     chat.type = 'button';
     chat.textContent = 'AI Chat';
+    chat.setAttribute('aria-label', 'Open native AI Chat sidebar');
     chat.onclick = () => { void commands.executeCommand('aiChat:toggle'); };
     control.node.appendChild(chat);
-    // The static preview places this notice in the document before startup.
-    // Give it space in the toolbar so it never overlaps the Chat composer.
     const previewNotice = document.getElementById('skill-studio-preview-warning');
     if (previewNotice) control.node.appendChild(previewNotice);
-    const update = () => {
-        const current = shell.getCurrentWidget('main');
-        const active = isAiWorkbench(current) ? 0 :
-            current && current.title.label !== 'SKILL Studio Welcome' ? 1 : -1;
-        buttons.forEach((button, index) => {
-            button.setAttribute('aria-pressed', String(index === active));
-            button.style.background = index === active
-                ? 'var(--theia-button-secondaryBackground)' : 'transparent';
-        });
-    };
-    const changed = shell.onDidChangeCurrentWidget(update);
-    void shell.addWidget(control, { area: 'top' });
-    update();
-    return { dispose() { changed.dispose(); control.dispose(); } };
+    void app.shell.addWidget(control, { area: 'top' });
+    return { dispose() { control.dispose(); } };
 }
 
 export default new ContainerModule((bind, unbind, isBound, rebind) => {
@@ -162,11 +121,11 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
         let stopped = false;
         let added: { dispose(): void } | undefined;
         let changed: { dispose(): void } | undefined;
-        let modeControl: { dispose(): void } | undefined;
+        let aiChatLauncher: { dispose(): void } | undefined;
         return {
             onStart(app: FrontendApplication) {
                 const shell = app.shell;
-                modeControl = addWorkspaceModeControl(app, commands);
+                aiChatLauncher = addAiChatLauncher(app, commands);
                 let storage: Storage | undefined;
                 try {
                     // sessionStorage belongs to this browser tab. A global
@@ -290,7 +249,7 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
                 let lastNativeSourceUri = '';
                 const sourceChanged = () => {
                     const current = shell.getCurrentWidget('main');
-                    if (isAiWorkbench(current)) {
+                    if (isAiChangeReview(current)) {
                         lastNativeSourceUri = '';
                         return;
                     }
@@ -349,7 +308,7 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
                 stopped = true;
                 added?.dispose();
                 changed?.dispose();
-                modeControl?.dispose();
+                aiChatLauncher?.dispose();
             }
         };
     }).inSingletonScope();

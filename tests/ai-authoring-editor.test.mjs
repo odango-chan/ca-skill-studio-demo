@@ -561,7 +561,7 @@ test("canceling model picker does not write settings or trigger any model reques
   assert.equal(writes,0);
 });
 
-test("AI Workbench renders Context / Plan / Flow / Diff / Validation / Change Set within one Editor Tab",()=>{
+test("AI Change Review renders Context / Plan / Flow / Diff / Validation / Change Set within one Editor Tab",()=>{
   const html=renderAiAuthoringHtml("c".repeat(48));
   for(const id of ["contextPanel","contextMeta","sources","view-plan","view-flow","view-diff",
     "view-validation","flowChanges","diffRows","diffSummary","validationIdentity",
@@ -583,7 +583,7 @@ test("AI Workbench renders Context / Plan / Flow / Diff / Validation / Change Se
   assert.doesNotMatch(html,/fetch\s*\(/);
 });
 
-test("AI Workbench only displays Host review data and never changes Compiler Apply authority",()=>{
+test("AI Change Review only displays Host review data and never changes Compiler Apply authority",()=>{
   const source=readFileSync(new URL("../experiments/ide-host/vscode/src/ai-authoring-editor.mjs",import.meta.url),"utf8");
   assert.match(source,/createAuthoringLineDiff/);
   assert.match(source,/createAuthoringFlowChanges/);
@@ -594,6 +594,21 @@ test("AI Workbench only displays Host review data and never changes Compiler App
   assert.match(source,/byId\('apply'\)\.disabled=true;byId\('compilerStatus'\)/);
   assert.match(source,/sourceDigest: "sha256:" \+ await sha256Hex/);
   assert.doesNotMatch(source,/showTextDocument\(.*ViewColumn\.Three/);
+});
+
+
+test("Theia native AI Chat owns conversation and the review tab has no mode controls", () => {
+  const html = renderAiAuthoringHtml("b".repeat(48), { nativeChat: true });
+  assert.match(html, /<main data-native-chat>/);
+  assert.match(html, /class="card agent-chat"[^>]*hidden/);
+  assert.match(html, /<aside id="agentReview"[^>]+>/);
+  assert.match(html, /AI Change Review/);
+  assert.doesNotMatch(html, /AI Workbench|id="openConsole"|>Console</);
+});
+
+test("native Chat automatically reveals the Change Review after a candidate", () => {
+  const source = readFileSync(new URL("../experiments/ide-host/vscode/src/ai-authoring-editor.mjs", import.meta.url), "utf8");
+  assert.match(source, /if \(!cancelled\(\) && result\?\.summary\) reveal\(currentDocument\)/);
 });
 
 test("F3 Monaco YAML Diff is local, read-only and preserves line-diff fallback",()=>{
@@ -698,7 +713,7 @@ test("F2 AI Host builds exact-source projections and does not weaken Compiler Ap
 });
 
 
-test("AI Workbench offers a message transcript and a single task composer", () => {
+test("AI Change Review offers a message transcript and a single task composer", () => {
   const html = renderAiAuthoringHtml("a".repeat(48));
   assert.match(html, /id="agentActivity"[^>]+role="log"/);
   assert.equal([...html.matchAll(/<textarea\b/g)].length, 1);

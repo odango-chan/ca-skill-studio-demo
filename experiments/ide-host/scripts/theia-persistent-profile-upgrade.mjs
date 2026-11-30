@@ -124,6 +124,7 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     THEIA_BASE_PATH:basePath,
     THEIA_CHROME_PROFILE:profile,
     THEIA_EXPECT_RESTORED_PROFILE:expectRestored?"1":"0",
+    THEIA_EXPECT_NATIVE_AI_SIDEBAR:expectRestored?"1":"0",
     THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE:"1",
     THEIA_CLEAN_CHROME_PROFILE:"0",
     THEIA_REQUIRE_WEBVIEW:"1",
@@ -151,7 +152,10 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     "STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS",
     "STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES",
     "STUDIO_DEFAULT_CA_SL_PROCEDURE_READY_CHROMIUM",
-    "STUDIO_WORKSPACE_MODE_RESTORED_CHROMIUM"
+    ...(expectRestored?[
+      "STUDIO_SINGLE_WORKSPACE_AI_SIDEBAR_CHROMIUM_PASS",
+      "STUDIO_NATIVE_SOURCE_REVIEW_TAB_DIRTY_BUFFER_CHROMIUM_PASS"
+    ]:[])
   ];
   const evidenceLines=[];
   const seenMarkers=new Set();

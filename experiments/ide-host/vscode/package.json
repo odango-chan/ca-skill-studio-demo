@@ -51,8 +51,7 @@
     "onCommand:skillStudio.inspectCompilerDependencies",
     "onView:skillStudio.preview",
     "onCommand:skillStudio.showActivationDiagnostics",
-    "onCommand:skillStudio.openAiAuthoring",
-    "onCommand:skillStudio.openConsole",
+    "onCommand:skillStudio.openAiChangeReview",
     "onCommand:skillStudio.setAiGatewayToken"
   ],
   "contributes": {
@@ -211,13 +210,8 @@
         "category": "SKILL Studio"
       },
       {
-        "command": "skillStudio.openAiAuthoring",
-        "title": "AI Workbench",
-        "category": "SKILL Studio"
-      },
-      {
-        "command": "skillStudio.openConsole",
-        "title": "Console",
+        "command": "skillStudio.openAiChangeReview",
+        "title": "Open AI Change Review",
         "category": "SKILL Studio"
       },
       {
@@ -276,12 +270,6 @@
       }
     ],
     "menus": {
-      "editor/title": [
-        {
-          "command": "skillStudio.openAiAuthoring",
-          "group": "navigation@1"
-        }
-      ],
       "explorer/context": [
         {
           "command": "skillStudio.openSchema",

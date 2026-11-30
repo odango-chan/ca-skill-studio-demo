@@ -20,7 +20,7 @@ import {openProjectFolder,isSingleFolderWorkspace,restorePendingExampleProject,P
 import {registerProjectWelcome} from "./project-welcome.mjs";
 
 import {registerWorkbench} from "./workbench.mjs";
-import {registerWorkspaceMode} from "./workspace-mode.mjs";
+import {registerNativeSourceState} from "./native-source-state.mjs";
 import {registerAiAuthoringEditor} from "./ai-authoring-editor.mjs";
 import {registerSyntheticAuthoringAcceptance} from "./ai-authoring-acceptance.mjs";
 import {staticPreviewResourceUrl} from "./webview-resource-url.mjs";
@@ -236,12 +236,9 @@ export async function activate(context){
     getPackageProcedure:document=>packageOverview?.getProcedureForDocument?.(document),
     compilerIntegration
   }),null);
-  const workspaceMode=authoringEditor&&registerSafely("Workspace Mode",()=>
-    registerWorkspaceMode(vscode,context,{
-      authoring:authoringEditor,
-      showWelcome:()=>vscode.commands.executeCommand("skillStudio.showWelcome")
-    }));
-  void workspaceMode?.restore();
+  const nativeSourceState=registerSafely("Native Source State",()=>
+    registerNativeSourceState(vscode,context),null);
+  void nativeSourceState?.restore();
   registerSafely("Synthetic AI Authoring acceptance",()=>registerSyntheticAuthoringAcceptance(
     vscode,context,compilerIntegration,authoringEditor));
   registerSafely("Package diagnostic tests",()=>registerPackageDiagnosticTesting(vscode,context,{
