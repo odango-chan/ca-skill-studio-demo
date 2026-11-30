@@ -1379,22 +1379,35 @@ export async function runWorkbenchAcceptance({
     safeLink:safeMarkdownLink,traversalLink:traversalMarkdownLink,
     missingLink:missingMarkdownLink,csp:blockedMissingView.view.csp
   }));
-  await assertSourceVisualPair(evalJS,sleep,"SKILL.md","v1alpha5 Markdown Source + Preview");
+  // Re-focus the exact Markdown Source document after the Preview has rendered.
+  // A restored profile can leave another Source widget active while the right
+  // Preview remains visible; never infer the target editor from generic DOM order.
+  const markdownSourceOpened=await nativeCommand(
+    "skillStudio.internal.markdownPreviewOpenAcceptance","establish-pdu-session-mas","SKILL.md");
+  if(markdownSourceOpened!==markdownFixture.uri)
+    throw Error("Markdown Source reopen resolved a different document: "+
+      JSON.stringify({markdownSourceOpened,expected:markdownFixture.uri}));
+  const markdownSourcePair=await assertSourceVisualPair(
+    evalJS,sleep,"SKILL.md","v1alpha5 Markdown Source + Preview");
   // The Preview renderer can look correct while native Markdown SOURCE is plain
-  // monochrome text. Require actual TextMate styles in the Monaco Source pane;
-  // no current Compiler, Language Service, or Package qualification is involved.
+  // monochrome text. Inspect Monaco inside the exact Theia Source widget returned
+  // by the single-group layout assertion, not the first editor-like DOM node.
   let markdownTextMate=null;
   for(let attempt=0;attempt<35;attempt++){
     markdownTextMate=await evalJS(`(()=>{
-      const editors=[...document.querySelectorAll('.monaco-editor')].filter(node=>{
-        const r=node.getBoundingClientRect();
-        return r.width>150&&r.height>100&&node.querySelector('.view-lines');
-      });
-      const editor=editors.find(node=>
-        node.closest('.lm-Widget')?.textContent?.includes('Studio Markdown Preview Acceptance'))??
-        editors[0];
+      const c=window.theia.container;
+      const key=[...c._bindingDictionary._map.keys()].find(k=>
+        typeof k==='function'&&k.prototype?.activateWidget&&k.prototype?.addWidget);
+      if(!key)throw Error('Theia shell missing for Markdown Source TextMate check');
+      const shell=c.get(key);
+      const widget=shell.getWidgets('main').find(item=>
+        item.id===${JSON.stringify(markdownSourcePair.source.id)});
+      const editor=widget?.node?.querySelector('.monaco-editor')??null;
+      const rect=editor?.getBoundingClientRect?.();
       const spans=[...(editor?.querySelectorAll('.view-lines span')??[])];
-      return {visible:Boolean(editor),tokenCount:spans.length,
+      return {visible:Boolean(editor&&rect&&rect.width>150&&rect.height>100),
+        sourceWidgetFound:Boolean(widget),sourceWidgetId:widget?.id??null,
+        sourceDomId:widget?.node?.id??null,tokenCount:spans.length,
         colors:[...new Set(spans.map(node=>getComputedStyle(node).color))],
         visibleText:editor?.querySelector('.view-lines')?.innerText?.slice(0,160)??''};
     })()`);
@@ -1402,8 +1415,8 @@ export async function runWorkbenchAcceptance({
     await sleep(120);
   }
   if(!markdownTextMate?.visible||markdownTextMate.colors.length<3)
-    throw Error("Native Markdown Source TextMate colors missing (Preview is independent): "+
-      JSON.stringify(markdownTextMate));
+    throw Error("Native Markdown Source TextMate colors missing in the exact Source widget (Preview is independent): "+
+      JSON.stringify({markdownSourcePair,markdownTextMate}));
   console.log("STUDIO_NATIVE_MARKDOWN_TEXTMATE_CHROMIUM",JSON.stringify(markdownTextMate));
 
 
