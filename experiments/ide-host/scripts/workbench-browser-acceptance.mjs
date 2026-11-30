@@ -137,6 +137,28 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
   await invoke('workbench.files.action.focusFilesExplorer');
   await sleep(400);
+  // A persisted profile can restore the native Explorer with Package Explorer
+  // collapsed. Focus the Explorer first, then expand only this exact view when
+  // its own part is collapsed; do not mistake a hidden view for an empty scan.
+  const packageExplorerReveal=await evalJS(`(()=>{
+    const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+      .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+        x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+    if(!header)return {found:false};
+    const part=header.closest('.part');
+    const rect=part?.getBoundingClientRect();
+    const collapsed=header.getAttribute('aria-expanded')==='false'||
+      header.classList.contains('theia-mod-collapsed')||
+      part?.classList.contains('theia-mod-collapsed')||
+      (rect?.height??0)<80;
+    if(collapsed)header.click();
+    return {found:true,collapsed,partHeight:rect?.height??null,
+      headerClass:header.className,ariaExpanded:header.getAttribute('aria-expanded')};
+  })()`);
+  console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
+  if(!packageExplorerReveal?.found)
+    throw Error('Native Package Explorer view header is missing after focusing Explorer');
+  await sleep(400);
   const readTreeRows=()=>evalJS(
     "(()=>{const header=[...document.querySelectorAll('.theia-view-container-part-header')]"+
     ".find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&"+
@@ -1492,6 +1514,14 @@ export async function runWorkbenchAcceptance({
       missingLink:missingMarkdownLink}
   };
   console.log("STUDIO_CURRENT_LANGUAGE_MARKDOWN_PREVIEW_CHROMIUM",JSON.stringify(markdownEvidence));
+  // The fixture is about to shrink from 377 lines back to the original Skill
+  // guide. Reveal line 1 first so the built-in Markdown worker never receives
+  // a stale visible-range line from the longer temporary document.
+  const markdownRestoreAnchor=await nativeCommand(
+    "skillStudio.internal.markdownPreviewRevealSourceAcceptance",markdownFixture.uri,1);
+  if(markdownRestoreAnchor?.line!==1)
+    throw Error("Could not anchor Markdown Source at line 1 before restoring original content");
+  await sleep(120);
   await nativeCommand("skillStudio.internal.restoreMarkdownPreviewAcceptance",markdownFixture.uri);
   const restoredMarkdown=await waitStudioMarkdown(view=>
     view.heading?.includes("Establish PDU Session"),
