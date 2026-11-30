@@ -12,7 +12,7 @@ if(!previousRootArg||!candidateRootArg||!profileArg)
 const previousRoot=resolve(previousRootArg);
 const candidateRoot=resolve(candidateRootArg);
 const profile=resolve(profileArg);
-const basePath=(process.env.THEIA_UPGRADE_BASE_PATH||"/ca-skill-studio-demo").replace(/\\/+$/,"");
+const basePath=(process.env.THEIA_UPGRADE_BASE_PATH||"/ca-skill-studio-demo").replace(/\/+$/,"");
 const port=Number(process.env.THEIA_UPGRADE_PORT||4173);
 const origin="http://127.0.0.1:"+port;
 const url=origin+basePath+"/";
@@ -102,7 +102,7 @@ const probeActiveArtifact=async(info,label)=>{
     throw Error(label+" server did not switch to the expected Pages artifact");
 };
 const parseMarker=(output,prefix,label)=>{
-  const line=output.split(/\\r?\\n/).find(item=>item.startsWith(prefix));
+  const line=output.split(/\r?\n/).find(item=>item.startsWith(prefix));
   if(!line)throw Error(label+" did not emit required evidence marker "+prefix);
   try{return JSON.parse(line.slice(prefix.length));}
   catch(error){throw Error(label+" emitted malformed "+prefix+" evidence: "+String(error));}
@@ -144,7 +144,7 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
   });
   if(exit.code!==0)
     throw Error(label+" Chromium smoke failed: "+JSON.stringify(exit)+
-      "\\n"+stderr.slice(-12000));
+      "\n"+stderr.slice(-12000));
   const profileMarker=parseMarker(stdout,"STUDIO_CHROMIUM_PROFILE ","profile");
   if(profileMarker.profileIdentity!==profileIdentity||profileMarker.cleanup!==false)
     throw Error(label+" did not reuse and preserve the exact test profile: "+
