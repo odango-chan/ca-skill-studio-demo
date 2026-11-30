@@ -1073,11 +1073,65 @@ try{
   const defaultGraphFrame=webviewFrames.find(item=>
     item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
   const defaultWebviewView=defaultGraphFrame?.view??null;
-  if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0)))
+  if(requireEditor&&expectRestoredProfile){
+    // The candidate release is CA-SL 1.6.0-only. A restored v1alpha5 Example
+    // must keep source highlighting but must not fabricate a Procedure graph;
+    // require the explicit unsupported-version diagnostic instead.
+    let defaultVersionDiagnostics=null,defaultPackageStatus=null,
+      unsupportedVersionDiagnostic=null;
+    for(let attempt=0;attempt<60;attempt++){
+      try{
+        defaultVersionDiagnostics=await evalJS(`(async()=>{
+          const c=window.theia?.container;
+          if(!c)return null;
+          const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
+            typeof x==='function'&&x.prototype?.executeCommand&&
+            x.prototype?.registerCommand&&x.prototype?.getCommand);
+          return key?await c.get(key).executeCommand(
+            "skillStudio.internal.semanticTokenDiagnostics"):null;
+        })()`);
+        defaultPackageStatus=(defaultVersionDiagnostics?.packageStatuses??[]).find(item=>
+          String(item.rootUri??"").endsWith(
+            "/skills/establish-pdu-session-mas"));
+        unsupportedVersionDiagnostic=(defaultPackageStatus?.analysisDiagnostics??[])
+          .find(item=>item.code==="UNSUPPORTED_CA_SL_VERSION");
+        if(defaultPackageStatus?.procedureState==="UNAVAILABLE"&&
+           defaultPackageStatus?.publishedDiagnosticCount>0&&
+           unsupportedVersionDiagnostic&&defaultVersionDiagnostics?.registered===true)
+          break;
+      }catch{
+        defaultVersionDiagnostics=null;
+        defaultPackageStatus=null;
+        unsupportedVersionDiagnostic=null;
+      }
+      await sleep(200);
+    }
+    if(defaultGraphFrame||defaultPackageStatus?.procedureState!=="UNAVAILABLE"||
+       !(defaultPackageStatus?.publishedDiagnosticCount>0)||
+       !unsupportedVersionDiagnostic||defaultVersionDiagnostics?.registered!==true)
+      throw Error("The restored v1alpha5 Procedure must be explicitly rejected by the 1.6.0-only release while semantic highlighting remains available: "+
+        JSON.stringify({packageStatus:defaultPackageStatus,
+          semantic:{registered:defaultVersionDiagnostics?.registered,
+            languageStatus:defaultVersionDiagnostics?.languageStatus},
+          unsupportedVersionDiagnostic,
+          webviewFrames:webviewFrames.map(item=>({
+            url:item.frame.url,error:item.error,view:item.view
+          }))}).slice(0,10000));
+    console.log("STUDIO_UNSUPPORTED_CA_SL_VERSION_CHROMIUM_PASS",JSON.stringify({
+      code:unsupportedVersionDiagnostic.code,
+      path:unsupportedVersionDiagnostic.relativePath,
+      line:unsupportedVersionDiagnostic.line,
+      procedureState:defaultPackageStatus.procedureState,
+      publishedDiagnosticCount:defaultPackageStatus.publishedDiagnosticCount,
+      semanticProviderRegistered:defaultVersionDiagnostics.registered,
+      languageStatus:defaultVersionDiagnostics.languageStatus
+    }));
+  }else if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0))){
     throw Error("The default CA-SL Procedure did not render: "+
       JSON.stringify({webviewFrames:webviewFrames.map(item=>({
         url:item.frame.url,error:item.error,view:item.view
       }))}));
+  }
 
   const evalWebviewJS=async expression=>{
     let latest=[];
