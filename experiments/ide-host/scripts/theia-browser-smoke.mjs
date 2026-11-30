@@ -2732,7 +2732,10 @@ try{
     child.kill("SIGTERM");
     await Promise.race([waitForExit(),sleep(2000)]);
   }
-  if(child.exitCode===null)child.kill("SIGKILL");
+  if(child.exitCode===null){
+    child.kill("SIGKILL");
+    await waitForExit();
+  }
   if(server?.listening){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
   if(removeProfile)await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
 }
