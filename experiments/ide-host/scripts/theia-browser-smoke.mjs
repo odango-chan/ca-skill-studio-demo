@@ -1347,6 +1347,28 @@ try{
   collectSummaryFrames(summaryFrameTree.frameTree);
   const listingResponse=await fetch(url+"hostedPlugin/list.json");
   const listing=await listingResponse.text();
+  // The initial shell snapshot is intentionally taken as soon as the native
+  // menu and workbench are ready. A restored profile can mount Activity Bar
+  // widgets after that snapshot, so re-read the live DOM after workspace and
+  // Source acceptance instead of treating an early empty Activity Bar as a
+  // missing Codicon font.
+  let nativeCodiconEvidence=null;
+  for(let attempt=0;attempt<50;attempt++){
+    nativeCodiconEvidence=await evalJS(`(()=>{
+      const icons=[...document.querySelectorAll(".theia-app-sides .codicon")];
+      const glyphs=icons.filter(icon=>{
+        const style=getComputedStyle(icon,"::before");
+        return style.content!=="none"&&style.content!=='""'&&
+          style.fontFamily.toLowerCase().includes("codicon");
+      }).length;
+      return {fontLoaded:document.fonts.check("16px codicon"),
+        activityIcons:icons.length,glyphs};
+    })()`);
+    if(nativeCodiconEvidence?.fontLoaded&&nativeCodiconEvidence.glyphs>0)break;
+    await sleep(100);
+  }
+  view={...view,nativeCodicons:nativeCodiconEvidence};
+  console.log("STUDIO_NATIVE_THEIA_CODICON_READY",JSON.stringify(nativeCodiconEvidence));
   const evidence={
     shellReadyMs,workbenchEvidence,packageOverviewEvidence,markdownLanguageWorker,
     view,warningDismissed,diagnostics,paletteBefore,paletteAfter,viewPosition,
