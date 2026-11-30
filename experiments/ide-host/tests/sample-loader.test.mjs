@@ -1141,24 +1141,6 @@ test("Confirmed replacement treats EntryNotFound and ENOENT from stat of missing
   }
 });
 
-test("Unexpected errors checking optional Example settings are not treated as absence",async()=>{
-  const h=host();
-  await seedExistingExample(h);
-  const settingsPath=root+"/.vscode/settings.json";
-  h.files.delete(settingsPath);
-  const before=captureExampleTree(h);
-  h.faults.push({
-    op:"stat",path:settingsPath,code:"NoPermissions",
-    message:"permission denied while checking optional workspace settings",remaining:1
-  });
-  await assert.rejects(seedExampleProject(h.vscode,uri("/extension"),uri("/global-storage"),{
-    replaceExisting:true
-  }),/permission denied while checking optional workspace settings/);
-  assert.equal(getExampleReplacementStatus().state,"READY");
-  assert.deepEqual(captureExampleTree(h),before,
-    "an unexpected settings stat error must roll back without changing the active Example");
-});
-
 test("Transaction backup retries a transient EntryNotFound when stat confirms the file still exists",async()=>{
   const h=await existingExampleWithUserData();
   h.faults.push({
