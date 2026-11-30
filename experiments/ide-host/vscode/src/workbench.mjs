@@ -2944,7 +2944,6 @@ export function registerWorkbench(vscode,context,{prepareToolContract,compilerPr
       if(markdownPreviewAcceptanceOriginals.has(key))
         throw Error("Markdown Preview acceptance fixture is already active");
       const original=doc.getText();
-      const originalLineCount=doc.lineCount;
       markdownPreviewAcceptanceOriginals.set(key,original);
       await showMarkdownSource(doc);
       const sections=Array.from({length:90},(_,index)=>
@@ -2978,7 +2977,7 @@ export function registerWorkbench(vscode,context,{prepareToolContract,compilerPr
         markdownPreviewAcceptanceOriginals.delete(key);
         throw Error("Could not apply the temporary Markdown Preview fixture");
       }
-      return {uri:key,version:doc.version,lineCount:doc.lineCount,originalLineCount};
+      return {uri:key,version:doc.version,lineCount:doc.lineCount};
     }));
   context.subscriptions.push(vscode.commands.registerCommand(
     "skillStudio.internal.markdownPreviewLiveUpdateAcceptance",async rawUri=>{

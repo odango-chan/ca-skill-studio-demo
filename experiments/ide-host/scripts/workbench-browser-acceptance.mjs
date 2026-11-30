@@ -1359,11 +1359,39 @@ export async function runWorkbenchAcceptance({
   // to the single right-side Studio Preview WebviewView.
   const skillGuideUri=defaultProcedureUri.replace(
     /\/assurance\/procedure\.yaml$/,"/SKILL.md");
+  // Read the original document length from the actual native Source model
+  // before installing the temporary long fixture. This works against both the
+  // previous deployed artifact and the candidate; the old artifact's internal
+  // acceptance command does not return the newer diagnostic field.
+  const markdownOriginalSourceOpened=await nativeCommand(
+    "skillStudio.internal.markdownPreviewOpenAcceptance","establish-pdu-session-mas","SKILL.md");
+  if(markdownOriginalSourceOpened!==skillGuideUri)
+    throw Error("Could not open the exact original Markdown Source before fixture setup: "+
+      JSON.stringify(markdownOriginalSourceOpened));
+  const markdownOriginalSourcePair=await assertSourceVisualPair(
+    evalJS,sleep,"SKILL.md","original v1alpha5 Markdown Source + Preview");
+  const markdownOriginalModelExpression="(()=>{const c=window.theia.container;"+
+    "const key=[...c._bindingDictionary._map.keys()].find(k=>"+
+    "typeof k==='function'&&k.prototype?.activateWidget&&k.prototype?.addWidget);"+
+    "if(!key)return null;const shell=c.get(key);"+
+    "const widget=shell.getWidgets('main').find(item=>"+
+    "item.id==="+JSON.stringify(markdownOriginalSourcePair.source.id)+");"+
+    "return widget?.editor?.getControl?.()?.getModel?.()?.getLineCount?.()??null;})()";
+  let markdownOriginalLineCount=null;
+  for(let attempt=0;attempt<35;attempt++){
+    markdownOriginalLineCount=await evalJS(markdownOriginalModelExpression);
+    if(Number.isSafeInteger(markdownOriginalLineCount)&&markdownOriginalLineCount>0)break;
+    await sleep(120);
+  }
+  if(!Number.isSafeInteger(markdownOriginalLineCount)||markdownOriginalLineCount<2)
+    throw Error("Could not read the original Markdown document line count from native Source: "+
+      JSON.stringify({markdownOriginalSourcePair,markdownOriginalLineCount}));
   const markdownFixture=await nativeCommand(
     "skillStudio.internal.markdownPreviewAcceptance","establish-pdu-session-mas");
-  if(markdownFixture?.uri!==skillGuideUri||!(markdownFixture.lineCount>150))
-    throw Error("Studio Markdown Preview fixture did not open the exact v1alpha5 Skill guide: "+
-      JSON.stringify(markdownFixture));
+  if(markdownFixture?.uri!==skillGuideUri||!(markdownFixture.lineCount>150)||
+     markdownFixture.lineCount<=markdownOriginalLineCount)
+    throw Error("Studio Markdown Preview fixture did not replace the exact original v1alpha5 Skill guide: "+
+      JSON.stringify({markdownFixture,markdownOriginalLineCount}));
   const markdownPreview=await waitStudioMarkdown(view=>
     view.heading==="Studio Markdown Preview Acceptance"&&
     view.bodyText.includes("INITIAL")&&view.bodyText.includes("Renderer")&&
@@ -1535,13 +1563,13 @@ export async function runWorkbenchAcceptance({
     markdownRestoreState=await nativeCommand(
       "skillStudio.internal.markdownPreviewSourceStateAcceptance",markdownFixture.uri);
     const range=markdownRestoreState?.visibleRanges?.[0];
-    if(range?.start===1&&range.end<=markdownFixture.originalLineCount)break;
+    if(range?.start===1&&range.end<=markdownOriginalLineCount)break;
     await sleep(50);
   }
   const restoreRange=markdownRestoreState?.visibleRanges?.[0];
-  if(restoreRange?.start!==1||restoreRange.end>markdownFixture.originalLineCount)
+  if(restoreRange?.start!==1||restoreRange.end>markdownOriginalLineCount)
     throw Error("Markdown Source viewport did not settle inside the original document before restore: "+
-      JSON.stringify({markdownRestoreState,originalLineCount:markdownFixture.originalLineCount}));
+      JSON.stringify({markdownRestoreState,originalLineCount:markdownOriginalLineCount}));
   await sleep(200);
   await nativeCommand("skillStudio.internal.restoreMarkdownPreviewAcceptance",markdownFixture.uri);
   const restoredMarkdown=await waitStudioMarkdown(view=>
