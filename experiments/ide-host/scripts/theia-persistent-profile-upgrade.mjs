@@ -203,6 +203,9 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
       "candidate restored-workspace");
     if(restored.buildId!==info.sourceSha||restored.importActionInvoked!==false||
        restored.replacementConfirmationInvoked!==false||
+       restored.lockedDependencyCount!==3||
+       JSON.stringify(restored.lockedDependencyIds??[])!==
+         JSON.stringify(["ca-client","ca-context","mas"])||
        restored.packageInventory?.length!==3)
       throw Error("Candidate did not preserve the previous workspace without re-import: "+
         JSON.stringify(restored));
