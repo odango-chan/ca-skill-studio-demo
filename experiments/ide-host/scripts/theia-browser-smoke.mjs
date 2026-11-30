@@ -2743,17 +2743,18 @@ try{
   throw error;
 }finally{
   if(ws?.readyState===1)void command("Browser.close").catch(()=>{});
+  const childRunning=()=>child.exitCode===null&&child.signalCode===null;
   const waitForExit=()=>new Promise(resolveExit=>{
-    if(child.exitCode!==null)return resolveExit();
+    if(!childRunning())return resolveExit();
     child.once("exit",resolveExit);
   });
   await Promise.race([waitForExit(),sleep(5000)]);
   ws?.close();
-  if(child.exitCode===null){
+  if(childRunning()){
     child.kill("SIGTERM");
     await Promise.race([waitForExit(),sleep(2000)]);
   }
-  if(child.exitCode===null){
+  if(childRunning()){
     child.kill("SIGKILL");
     await waitForExit();
   }
