@@ -153,15 +153,34 @@ const evalJS=async expression=>{
 };
 try{
   let port=null;
+  // A reused Chrome profile can retain a stale DevToolsActivePort file from
+  // the previous process. Trust the endpoint only after /json/version proves
+  // that the current port is serving this Chrome instance.
   for(let i=0;i<600;i++){
-    try{port=Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]);break;}
-    catch{
+    try{
+      const candidatePort=Number(
+        (await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]
+      );
+      if(Number.isInteger(candidatePort)&&candidatePort>0&&candidatePort<=65535){
+        const response=await fetch("http://127.0.0.1:"+candidatePort+"/json/version");
+        if(response.ok){
+          const version=await response.json();
+          const debuggerUrl=typeof version.webSocketDebuggerUrl==="string"
+            ?new URL(version.webSocketDebuggerUrl):null;
+          if(debuggerUrl?.protocol==="ws:"&&debuggerUrl.port===String(candidatePort)&&
+             debuggerUrl.pathname.startsWith("/devtools/browser/")){
+            port=candidatePort;
+            break;
+          }
+        }
+      }
+    }catch{
       if(child.exitCode!==null)throw Error("Chrome exited before DevTools startup "+
         JSON.stringify({code:child.exitCode,signal:child.signalCode,stderr:chromeStderr}));
     }
     await sleep(100);
   }
-  if(!port)throw Error("Chrome DevTools debugging port unavailable: "+
+  if(!port)throw Error("Chrome DevTools debugging port unavailable or stale: "+
     JSON.stringify({code:child.exitCode,signal:child.signalCode,stderr:chromeStderr}));
   const tabs=await(await fetch("http://127.0.0.1:"+port+"/json")).json();
   const page=tabs.find(t=>t.type==="page");
