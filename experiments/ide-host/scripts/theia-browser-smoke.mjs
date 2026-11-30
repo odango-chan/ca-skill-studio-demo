@@ -1109,6 +1109,32 @@ try{
   // A restored profile may reopen a Contract or the AI review tab. Select the
   // default Procedure explicitly before asserting its Preview graph.
   if(requireEditor)await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
+  if(requireEditor){
+    const previewActivation=await evalJS(`(async()=>{
+      const c=window.theia.container;
+      const keys=[...c._bindingDictionary._map.keys()];
+      const shellKey=keys.find(k=>typeof k==='function'&&k.prototype?.getWidgetById&&k.prototype?.revealWidget);
+      const commandKey=keys.find(k=>typeof k==='function'&&k.prototype?.getCommand&&k.prototype?.executeCommand);
+      if(!shellKey||!commandKey)throw new Error("Theia shell/command registry unavailable");
+      const shell=c.get(shellKey),commands=c.get(commandKey);
+      shell.expandPanel('right');
+      const containerId='plugin-view-container:workbench.view.extension.skillStudioPreview';
+      if(shell.getWidgetById(containerId))await shell.revealWidget(containerId);
+      const openCommand='skillStudio.preview.open';
+      if(!shell.getWidgetById('plugin-view:skillStudio.preview')&&commands.getCommand(openCommand))
+        await commands.executeCommand(openCommand);
+      const previewId='plugin-view:skillStudio.preview';
+      const preview=shell.getWidgetById(previewId);
+      if(preview)await shell.revealWidget(previewId);
+      return window.__skillStudioPreviewActivation?.()??{
+        rightExpanded:shell.isExpanded('right'),
+        previewViewVisible:!!shell.getWidgetById(previewId)?.isVisible
+      };
+    })()`);
+    console.log("STUDIO_PREVIEW_ACTIVATION_FOR_PROFILE_ACCEPTANCE",JSON.stringify(previewActivation));
+    if(previewActivation&&(!previewActivation.rightExpanded||!previewActivation.previewViewVisible))
+      throw Error("Could not activate the Preview panel before checking the default Procedure: "+JSON.stringify(previewActivation));
+  }
   const readWebviewFrames=async()=>{
     const tree=await command("Page.getFrameTree");
     const currentFrames=[];
