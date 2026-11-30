@@ -164,7 +164,7 @@ async function persistExampleDependenciesIfAbsent(vscode,root,prepared,
   const settingsUri=vscode.Uri.joinPath(root,".vscode","settings.json");
   const exists=async uri=>{
     try{await fs.stat(uri);return true;}
-    catch(error){if(error?.code==="FileNotFound")return false;throw error;}
+    catch(error){if(isMissingTransactionEntry(error))return false;throw error;}
   };
   if(!replaceSettings&&await exists(settingsUri))return false;
   for(const dependency of prepared){
