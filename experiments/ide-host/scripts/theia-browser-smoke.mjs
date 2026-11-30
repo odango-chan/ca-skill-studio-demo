@@ -683,6 +683,9 @@ try{
   // The click DOM event is synchronous; the extension-host RPC is asynchronous.
   let exampleLoadReady=false;
   if(expectRestoredProfile){
+    const expectedPackages=[
+      "establish-pdu-session-mas","modify-pdu-session-mas","release-pdu-session-mas"
+    ].sort();
     let restoredStartup=null;
     for(let attempt=0;attempt<120;attempt++){
       try{
@@ -700,24 +703,35 @@ try{
         })()`);
         const identity=restoredStartup?.identity;
         const inventory=restoredStartup?.activation?.packageInventory;
+        const packageNames=inventory?.packages?.map(item=>item.name).sort()??[];
         if(identity?.workspaceName==="skill-studio-demo"&&
            identity?.workspaceFile===null&&identity?.workspaceFolders?.length===1&&
            identity?.contractCurrentShape===true&&identity?.procedureCurrentShape===true&&
            identity?.exampleInterface?.status==="READY"&&
            identity?.exampleInterface?.lockedDependencyCount===3&&
-           inventory?.state==="ready"&&inventory?.packages?.length===3)break;
+           identity?.exampleInterface?.availableCompletionCallables>=11&&
+           identity?.exampleInterface?.contextReadHint===true&&
+           identity?.exampleInterface?.ownerToolCatalog?.available===true&&
+           identity?.exampleInterface?.ownerToolCatalog?.operationCount===25&&
+           inventory?.state==="ready"&&
+           JSON.stringify(packageNames)===JSON.stringify(expectedPackages))break;
       }catch{restoredStartup=null;}
       await sleep(200);
     }
     const identity=restoredStartup?.identity;
     const activation=restoredStartup?.activation;
+    const packageNames=activation?.packageInventory?.packages?.map(item=>item.name).sort()??[];
     if(identity?.workspaceName!=="skill-studio-demo"||
        identity?.workspaceFile!==null||identity?.workspaceFolders?.length!==1||
        identity?.contractCurrentShape!==true||identity?.procedureCurrentShape!==true||
        identity?.exampleInterface?.status!=="READY"||
        identity?.exampleInterface?.lockedDependencyCount!==3||
+       identity?.exampleInterface?.availableCompletionCallables<11||
+       identity?.exampleInterface?.contextReadHint!==true||
+       identity?.exampleInterface?.ownerToolCatalog?.available!==true||
+       identity?.exampleInterface?.ownerToolCatalog?.operationCount!==25||
        activation?.packageInventory?.state!=="ready"||
-       activation?.packageInventory?.packages?.length!==3||
+       JSON.stringify(packageNames)!==JSON.stringify(expectedPackages)||
        activation?.failures?.length)
       throw Error("The candidate artifact did not restore the previous Example workspace without re-import: "+
         JSON.stringify({identity,activation}).slice(0,4200));
@@ -727,7 +741,11 @@ try{
       contractCurrentShape:identity.contractCurrentShape,
       procedureCurrentShape:identity.procedureCurrentShape,
       lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
-      packageInventory:activation.packageInventory.packages.map(item=>item.name),
+      packageInventory:packageNames,
+      lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
+      availableCompletionCallables:identity.exampleInterface.availableCompletionCallables,
+      ownerToolOperationCount:identity.exampleInterface.ownerToolCatalog.operationCount,
+      contextReadHint:identity.exampleInterface.contextReadHint,
       buildId:activation.buildId,
       importActionInvoked:false,replacementConfirmationInvoked:false
     }));
