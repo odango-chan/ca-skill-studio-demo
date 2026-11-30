@@ -714,7 +714,8 @@ try{
            identity?.exampleInterface?.contextReadHint===true&&
            identity?.exampleInterface?.ownerToolCatalog?.available===true&&
            identity?.exampleInterface?.ownerToolCatalog?.operationCount===25&&
-           inventory?.state==="ready"&&
+           inventory?.state==="ready"&&inventory?.packageCount===3&&
+           inventory?.rootSignature===identity.root&&
            JSON.stringify(packageNames)===JSON.stringify(expectedPackages))break;
       }catch{restoredStartup=null;}
       await sleep(200);
