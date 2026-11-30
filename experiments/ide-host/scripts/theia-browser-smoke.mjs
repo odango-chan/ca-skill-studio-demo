@@ -705,6 +705,7 @@ try{
         const inventory=restoredStartup?.activation?.packageInventory;
         const packageNames=inventory?.packages?.map(item=>item.name).sort()??[];
         if(identity?.workspaceName==="skill-studio-demo"&&
+           typeof identity?.root==="string"&&identity.root.endsWith("/skill-studio-demo")&&
            identity?.workspaceFile===null&&identity?.workspaceFolders?.length===1&&
            identity?.contractCurrentShape===true&&identity?.procedureCurrentShape===true&&
            identity?.exampleInterface?.status==="READY"&&
@@ -722,6 +723,7 @@ try{
     const activation=restoredStartup?.activation;
     const packageNames=activation?.packageInventory?.packages?.map(item=>item.name).sort()??[];
     if(identity?.workspaceName!=="skill-studio-demo"||
+       typeof identity?.root!=="string"||!identity.root.endsWith("/skill-studio-demo")||
        identity?.workspaceFile!==null||identity?.workspaceFolders?.length!==1||
        identity?.contractCurrentShape!==true||identity?.procedureCurrentShape!==true||
        identity?.exampleInterface?.status!=="READY"||
