@@ -688,6 +688,7 @@ try{
     const expectedPackages=[
       "establish-pdu-session-mas","modify-pdu-session-mas","release-pdu-session-mas"
     ].sort();
+    const expectedLockedDependencies=["ca-client","ca-context","mas"];
     let restoredStartup=null;
     for(let attempt=0;attempt<120;attempt++){
       try{
@@ -712,6 +713,8 @@ try{
            identity?.contractCurrentShape===true&&identity?.procedureCurrentShape===true&&
            identity?.exampleInterface?.status==="READY"&&
            identity?.exampleInterface?.lockedDependencyCount===3&&
+           JSON.stringify(identity?.exampleInterface?.lockedDependencyIds??[])===
+             JSON.stringify(expectedLockedDependencies)&&
            identity?.exampleInterface?.availableCompletionCallables>=11&&
            identity?.exampleInterface?.contextReadHint===true&&
            identity?.exampleInterface?.ownerToolCatalog?.available===true&&
@@ -731,6 +734,8 @@ try{
        identity?.contractCurrentShape!==true||identity?.procedureCurrentShape!==true||
        identity?.exampleInterface?.status!=="READY"||
        identity?.exampleInterface?.lockedDependencyCount!==3||
+       JSON.stringify(identity?.exampleInterface?.lockedDependencyIds??[])!==
+         JSON.stringify(expectedLockedDependencies)||
        identity?.exampleInterface?.availableCompletionCallables<11||
        identity?.exampleInterface?.contextReadHint!==true||
        identity?.exampleInterface?.ownerToolCatalog?.available!==true||
@@ -746,8 +751,8 @@ try{
       contractCurrentShape:identity.contractCurrentShape,
       procedureCurrentShape:identity.procedureCurrentShape,
       lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
+      lockedDependencyIds:identity.exampleInterface.lockedDependencyIds,
       packageInventory:packageNames,
-      lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
       availableCompletionCallables:identity.exampleInterface.availableCompletionCallables,
       ownerToolOperationCount:identity.exampleInterface.ownerToolCatalog.operationCount,
       contextReadHint:identity.exampleInterface.contextReadHint,
