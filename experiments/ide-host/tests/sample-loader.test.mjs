@@ -1108,6 +1108,39 @@ test("Publishing Example dependency settings retries a transient EntryNotFound a
     ["ca-client","ca-context","mas"]);
 });
 
+test("Confirmed replacement treats EntryNotFound and ENOENT from stat of missing optional settings as absence",async()=>{
+  const missingCases=[
+    {code:"EntryNotFound",message:"missing optional workspace settings"},
+    {code:"UnexpectedFsError",message:"ENOENT: no such file or directory"}
+  ];
+  for(const missingCase of missingCases){
+    const h=host();
+    await seedExistingExample(h);
+    const settingsPath=root+"/.vscode/settings.json";
+    assert.ok(h.files.has(settingsPath),"the existing Example must initially have settings");
+    h.files.delete(settingsPath);
+    h.faults.push({
+      op:"stat",path:settingsPath,code:missingCase.code,
+      message:missingCase.message,remaining:1
+    });
+    const result=await seedExampleProject(h.vscode,uri("/extension"),uri("/global-storage"),{
+      replaceExisting:true
+    });
+    assert.equal(result.replacedExisting,true,
+      missingCase.code+" must be treated as an absent optional settings file");
+    assert.equal(getExampleReplacementStatus().state,"READY");
+    assert.ok(h.files.has(settingsPath),"replacement must publish the new settings file");
+    const settings=JSON.parse(decode(h.files.get(settingsPath)));
+    assert.equal(settings["connectionAgent.skillStudio.dependencyLock"].version,
+      "skillc.lock/v0.1");
+    assert.deepEqual(settings["connectionAgent.skillStudio.dependencies"].map(item=>item.id).sort(),
+      ["ca-client","ca-context","mas"]);
+    assert.deepEqual((await h.vscode.workspace.fs.readDirectory(uri(skillRoot)))
+      .map(([name])=>name).sort(),
+      ["establish-pdu-session-mas","modify-pdu-session-mas","release-pdu-session-mas"].sort());
+  }
+});
+
 test("Transaction backup retries a transient EntryNotFound when stat confirms the file still exists",async()=>{
   const h=await existingExampleWithUserData();
   h.faults.push({
