@@ -197,7 +197,9 @@ try{
       JSON.stringify({previous:previous.opfs.workspaceRoot,candidate:candidate.opfs.workspaceRoot}));
   console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_PASS",JSON.stringify({
     previousArtifactSha:previousInfo.sourceSha,
+    previousWorkflowRunId:previousInfo.workflowRunId,
     candidateArtifactSha:candidateInfo.sourceSha,
+    candidateWorkflowRunId:candidateInfo.workflowRunId,
     previousBuildId:previous.activation.buildId,
     candidateBuildId:candidate.activation.buildId,
     sameOrigin:url,
