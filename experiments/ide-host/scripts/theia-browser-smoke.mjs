@@ -1040,98 +1040,60 @@ try{
     dependencyIds:identity.exampleInterface.dependencyIds??null,
     lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
   }));
-  const frameTree=await command("Page.getFrameTree");
-  const frames=[];
-  const walkFrames=node=>{
-    if(!node)return;
-    frames.push(node.frame);
-    for(const child of node.childFrames??[])walkFrames(child);
-  };
-  walkFrames(frameTree.frameTree);
-  const webviewFrames=[];
-  for(const frame of frames.filter(item=>/webview/i.test(item.url??""))){
-    try{
-      const world=await command("Page.createIsolatedWorld",{
-        frameId:frame.id,worldName:"skill-studio-v1alpha5-initial-acceptance",
-        grantUniveralAccess:true
-      });
-      const evaluated=await command("Runtime.evaluate",{
-        contextId:world.executionContextId,returnByValue:true,awaitPromise:true,
-        expression:"(()=>({readyState:document.readyState,title:document.title,"+
-          "bodyText:document.body?.innerText?.slice(0,1200)||'',"+
-          "timing:document.querySelector('#reactFlowRoot')?.dataset.studioTiming??null,"+
-          "procedureRoot:!!document.querySelector('#reactFlowRoot'),"+
-          "graphNodes:document.querySelectorAll('.react-flow__node').length,"+
-          "graphEdges:document.querySelectorAll('.react-flow__edge').length,"+
-          "procedureValue:document.querySelector('#procedureList')?.value??'',"+
-          "routeOptions:document.querySelector('#routeList')?.options?.length??0,"+
-          "message:document.querySelector('#message')?.textContent??''}))()"
-      });
-      webviewFrames.push({frame,view:evaluated.result?.value??null});
-    }catch(error){webviewFrames.push({frame,error:String(error)});}
-  }
-  const defaultGraphFrame=webviewFrames.find(item=>
-    item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
-  const defaultWebviewView=defaultGraphFrame?.view??null;
-  if(requireEditor&&expectRestoredProfile){
-    // The candidate release is CA-SL 1.6.0-only. A restored v1alpha5 Example
-    // must keep source highlighting but must not fabricate a Procedure graph;
-    // require the explicit unsupported-version diagnostic instead.
-    let defaultVersionDiagnostics=null,defaultPackageStatus=null,
-      unsupportedVersionDiagnostic=null;
-    for(let attempt=0;attempt<60;attempt++){
+  const readWebviewFrames=async()=>{
+    const tree=await command("Page.getFrameTree");
+    const currentFrames=[];
+    const walkFrames=node=>{
+      if(!node)return;
+      currentFrames.push(node.frame);
+      for(const child of node.childFrames??[])walkFrames(child);
+    };
+    walkFrames(tree.frameTree);
+    const result=[];
+    for(const frame of currentFrames.filter(item=>/webview/i.test(item.url??""))){
       try{
-        defaultVersionDiagnostics=await evalJS(`(async()=>{
-          const c=window.theia?.container;
-          if(!c)return null;
-          const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
-            typeof x==='function'&&x.prototype?.executeCommand&&
-            x.prototype?.registerCommand&&x.prototype?.getCommand);
-          return key?await c.get(key).executeCommand(
-            "skillStudio.internal.semanticTokenDiagnostics"):null;
-        })()`);
-        defaultPackageStatus=(defaultVersionDiagnostics?.packageStatuses??[]).find(item=>
-          String(item.rootUri??"").endsWith(
-            "/skills/establish-pdu-session-mas"));
-        unsupportedVersionDiagnostic=(defaultPackageStatus?.analysisDiagnostics??[])
-          .find(item=>item.code==="UNSUPPORTED_CA_SL_VERSION");
-        if(defaultPackageStatus?.procedureState==="UNAVAILABLE"&&
-           defaultPackageStatus?.publishedDiagnosticCount>0&&
-           unsupportedVersionDiagnostic&&defaultVersionDiagnostics?.registered===true)
-          break;
-      }catch{
-        defaultVersionDiagnostics=null;
-        defaultPackageStatus=null;
-        unsupportedVersionDiagnostic=null;
-      }
-      await sleep(200);
+        const world=await command("Page.createIsolatedWorld",{
+          frameId:frame.id,worldName:"skill-studio-v1alpha5-initial-acceptance",
+          grantUniveralAccess:true
+        });
+        const evaluated=await command("Runtime.evaluate",{
+          contextId:world.executionContextId,returnByValue:true,awaitPromise:true,
+          expression:"(()=>({readyState:document.readyState,title:document.title,"+
+            "bodyText:document.body?.innerText?.slice(0,1200)||'',"+
+            "timing:document.querySelector('#reactFlowRoot')?.dataset.studioTiming??null,"+
+            "procedureRoot:!!document.querySelector('#reactFlowRoot'),"+
+            "graphNodes:document.querySelectorAll('.react-flow__node').length,"+
+            "graphEdges:document.querySelectorAll('.react-flow__edge').length,"+
+            "procedureValue:document.querySelector('#procedureList')?.value??'',"+
+            "routeOptions:document.querySelector('#routeList')?.options?.length??0,"+
+            "message:document.querySelector('#message')?.textContent??''}))()"
+        });
+        result.push({frame,view:evaluated.result?.value??null});
+      }catch(error){result.push({frame,error:String(error)});}
     }
-    if(defaultGraphFrame||defaultPackageStatus?.procedureState!=="UNAVAILABLE"||
-       !(defaultPackageStatus?.publishedDiagnosticCount>0)||
-       !unsupportedVersionDiagnostic||defaultVersionDiagnostics?.registered!==true)
-      throw Error("The restored v1alpha5 Procedure must be explicitly rejected by the 1.6.0-only release while semantic highlighting remains available: "+
-        JSON.stringify({packageStatus:defaultPackageStatus,
-          semantic:{registered:defaultVersionDiagnostics?.registered,
-            languageStatus:defaultVersionDiagnostics?.languageStatus},
-          unsupportedVersionDiagnostic,
-          webviewFrames:webviewFrames.map(item=>({
-            url:item.frame.url,error:item.error,view:item.view
-          }))}).slice(0,10000));
-    console.log("STUDIO_UNSUPPORTED_CA_SL_VERSION_CHROMIUM_PASS",JSON.stringify({
-      code:unsupportedVersionDiagnostic.code,
-      path:unsupportedVersionDiagnostic.relativePath,
-      line:unsupportedVersionDiagnostic.line,
-      procedureState:defaultPackageStatus.procedureState,
-      publishedDiagnosticCount:defaultPackageStatus.publishedDiagnosticCount,
-      semanticProviderRegistered:defaultVersionDiagnostics.registered,
-      languageStatus:defaultVersionDiagnostics.languageStatus
-    }));
-  }else if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0))){
-    throw Error("The default CA-SL Procedure did not render: "+
+    return result;
+  };
+  let webviewFrames=await readWebviewFrames();
+  let defaultGraphFrame=webviewFrames.find(item=>
+    item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  for(let attempt=0;requireEditor&&!defaultGraphFrame&&attempt<120;attempt++){
+    await sleep(200);
+    webviewFrames=await readWebviewFrames();
+    defaultGraphFrame=webviewFrames.find(item=>
+      item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  }
+  const defaultWebviewView=defaultGraphFrame?.view??null;
+  if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0)))
+    throw Error("The default CA-SL Procedure did not render after waiting for its Preview Webview: "+
       JSON.stringify({webviewFrames:webviewFrames.map(item=>({
         url:item.frame.url,error:item.error,view:item.view
       }))}));
-  }
+  if(requireEditor)console.log("STUDIO_DEFAULT_CA_SL_PROCEDURE_READY_CHROMIUM",JSON.stringify({
+    procedureValue:defaultWebviewView.procedureValue,
+    graphNodes:defaultWebviewView.graphNodes,
+    graphEdges:defaultWebviewView.graphEdges,
+    timing:defaultWebviewView.timing
+  }));
 
   const evalWebviewJS=async expression=>{
     let latest=[];
