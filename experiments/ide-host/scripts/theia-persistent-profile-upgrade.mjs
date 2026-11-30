@@ -149,7 +149,8 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
   const requiredMarkers=[
     "STUDIO_WELCOME_REOPEN_CHROMIUM",
     "STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS",
-    "STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES"
+    "STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES",
+    ...(expectRestored?["STUDIO_UNSUPPORTED_CA_SL_VERSION_CHROMIUM_PASS"]:[])
   ];
   const evidenceLines=[];
   const seenMarkers=new Set();
