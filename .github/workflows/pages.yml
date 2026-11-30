@@ -262,7 +262,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node experiments/ide-host/scripts/download-github-artifact.mjs \
+          node candidate-source/experiments/ide-host/scripts/download-github-artifact.mjs \
             "${{ steps.previous.outputs.artifact_id }}" \
             "${{ steps.previous.outputs.artifact_size }}" \
             "${{ steps.previous.outputs.artifact_digest }}" \
@@ -275,7 +275,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node experiments/ide-host/scripts/download-github-artifact.mjs \
+          node candidate-source/experiments/ide-host/scripts/download-github-artifact.mjs \
             "${{ steps.candidate.outputs.artifact_id }}" \
             "${{ steps.candidate.outputs.artifact_size }}" \
             "${{ steps.candidate.outputs.artifact_digest }}" \
