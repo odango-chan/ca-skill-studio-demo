@@ -920,9 +920,22 @@ export async function activate(context){
       await vscode.workspace.fs.writeFile(uri,new TextEncoder().encode(
         "# Native Python syntax acceptance\ndef validate(value: int) -> bool:\n    return value == 1\n"));
       const doc=await openTextDocumentWithRetry(vscode,uri);
-      const editor=await vscode.window.showTextDocument(doc,{
+      // Open the URI through Theia's registered editor command rather than
+      // passing a TextDocument proxy back through the browser extension RPC.
+      // The latter can fail with "Failed to show text document [object Object]"
+      // after restoring a persisted profile with a different sidebar layout.
+      await vscode.commands.executeCommand("vscode.open",doc.uri,{
         viewColumn:vscode.ViewColumn.One,preserveFocus:false,preview:false
       });
+      let editor=null;
+      for(let attempt=0;attempt<120;attempt++){
+        editor=(vscode.window.visibleTextEditors??[]).find(item=>
+          item.document.uri.toString()===doc.uri.toString()&&
+          item.viewColumn===vscode.ViewColumn.One);
+        if(editor)break;
+        await new Promise(resolve=>setTimeout(resolve,25));
+      }
+      if(!editor)throw Error("Native Python Source did not open in the primary group: "+doc.uri);
       return {uri:doc.uri.toString(),languageId:doc.languageId,
         viewColumn:editor.viewColumn};
     }
@@ -988,7 +1001,9 @@ export async function activate(context){
         throw Error("Temporary YAML fixture could not be saved");
       if(yamlDocument.isDirty)
         throw Error("Temporary YAML fixture remained dirty after save");
-      await vscode.window.showTextDocument(yamlDocument,{
+      // Keep the same single-group assertion but avoid proxying a
+      // TextDocument across the restored browser extension-host boundary.
+      await vscode.commands.executeCommand("vscode.open",yamlDocument.uri,{
         viewColumn:vscode.ViewColumn.One,preserveFocus:false,preview:false
       });
       const ordinaryYamlColumn=(await waitForPrimary(yamlDocument.uri)).viewColumn;
