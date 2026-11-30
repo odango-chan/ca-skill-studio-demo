@@ -1242,6 +1242,14 @@ try{
     throw Error("The native Explorer still has no active Example project: "+
       JSON.stringify({statusBar:afterImport.statusBar,nativeExplorer}));
 
+  const summaryFrameTree=await command("Page.getFrameTree");
+  const frames=[];
+  const collectSummaryFrames=node=>{
+    if(!node)return;
+    frames.push(node.frame);
+    for(const child of node.childFrames??[])collectSummaryFrames(child);
+  };
+  collectSummaryFrames(summaryFrameTree.frameTree);
   const listingResponse=await fetch(url+"hostedPlugin/list.json");
   const listing=await listingResponse.text();
   const evidence={
