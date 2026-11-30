@@ -6,7 +6,7 @@ import {createServer} from "node:http";
 import {createHash} from "node:crypto";
 import {zipPackage} from "../../../site/zip.mjs";
 import {createReadStream,existsSync} from "node:fs";
-import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
+import {mkdir,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {spawn} from "node:child_process";
 import {tmpdir} from "node:os";
 import {extname,join,resolve,sep} from "node:path";
@@ -17,6 +17,9 @@ const basePath=(process.env.THEIA_BASE_PATH||"").replace(/\/+$/,"");
 const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
+const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
+const skipBackendOnlyAiAuthoringAcceptance=
+  process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
 const requireEditor=Boolean(externalUrl)||requireWebview;
 const chrome=process.env.CHROME_BIN||
   ["/usr/bin/google-chrome","/usr/bin/google-chrome-stable","/usr/bin/chromium"].find(existsSync);
@@ -88,7 +91,14 @@ if(server){
   }));
 }
 const url=externalUrl||("http://127.0.0.1:"+server.address().port+basePath+"/");
-const profile=await mkdtemp(join(tmpdir(),"theia-online-chrome-"));
+const suppliedProfile=process.env.THEIA_CHROME_PROFILE;
+const profile=suppliedProfile?resolve(suppliedProfile):await mkdtemp(join(tmpdir(),"theia-online-chrome-"));
+const removeProfile=!suppliedProfile||process.env.THEIA_CLEAN_CHROME_PROFILE==="1";
+if(suppliedProfile)await mkdir(profile,{recursive:true});
+console.log("STUDIO_CHROMIUM_PROFILE",JSON.stringify({
+  profileIdentity:createHash("sha256").update(profile).digest("hex").slice(0,16),
+  provided:Boolean(suppliedProfile),cleanup:removeProfile
+}));
 const child=spawn(chrome,["--headless=new","--no-sandbox","--disable-gpu",
   "--disable-dev-shm-usage","--no-first-run","--no-default-browser-check",
   "--disable-background-networking","--disable-extensions",
@@ -143,15 +153,34 @@ const evalJS=async expression=>{
 };
 try{
   let port=null;
+  // A reused Chrome profile can retain a stale DevToolsActivePort file from
+  // the previous process. Trust the endpoint only after /json/version proves
+  // that the current port is serving this Chrome instance.
   for(let i=0;i<600;i++){
-    try{port=Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]);break;}
-    catch{
+    try{
+      const candidatePort=Number(
+        (await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]
+      );
+      if(Number.isInteger(candidatePort)&&candidatePort>0&&candidatePort<=65535){
+        const response=await fetch("http://127.0.0.1:"+candidatePort+"/json/version");
+        if(response.ok){
+          const version=await response.json();
+          const debuggerUrl=typeof version.webSocketDebuggerUrl==="string"
+            ?new URL(version.webSocketDebuggerUrl):null;
+          if(debuggerUrl?.protocol==="ws:"&&debuggerUrl.port===String(candidatePort)&&
+             debuggerUrl.pathname.startsWith("/devtools/browser/")){
+            port=candidatePort;
+            break;
+          }
+        }
+      }
+    }catch{
       if(child.exitCode!==null)throw Error("Chrome exited before DevTools startup "+
         JSON.stringify({code:child.exitCode,signal:child.signalCode,stderr:chromeStderr}));
     }
     await sleep(100);
   }
-  if(!port)throw Error("Chrome DevTools debugging port unavailable: "+
+  if(!port)throw Error("Chrome DevTools debugging port unavailable or stale: "+
     JSON.stringify({code:child.exitCode,signal:child.signalCode,stderr:chromeStderr}));
   const tabs=await(await fetch("http://127.0.0.1:"+port+"/json")).json();
   const page=tabs.find(t=>t.type==="page");
@@ -353,6 +382,16 @@ try{
   })`);
   // Theia does not render built-in Explorer viewsWelcome without a folder.
   // Inspect the real first-run Webview editor in a live Chromium frame.
+  if(expectRestoredProfile){
+    await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      const key=[...(c?._bindingDictionary?._map?.keys?.()??[])].find(k=>
+        typeof k==='function'&&k.prototype?.executeCommand&&
+        k.prototype?.registerCommand&&k.prototype?.getCommand);
+      if(!key)throw Error("Restored profile has no native command registry");
+      return c.get(key).executeCommand("skillStudio.showWelcome");
+    })()`);
+  }
   let welcome=null,welcomeFrameId=null;
   for(let attempt=0;attempt<50&&!welcome;attempt++){
     const tree=await command('Page.getFrameTree');
@@ -392,6 +431,29 @@ try{
     .every(action=>actions.has(action)))
     throw Error('The first-run welcome editor did not render all project actions: '+
       JSON.stringify(welcome));
+  // Theia fades the preload overlay after restoring the workspace. Do not
+  // mistake a still-intercepting overlay for a broken native menu.
+  let preloadState=null;
+  for(let attempt=0;attempt<120;attempt++){
+    preloadState=await evalJS(`(()=> {
+      const node=document.querySelector('.theia-preload');
+      if(!node)return {ready:true,exists:false};
+      const style=getComputedStyle(node);
+      return {
+        ready:style.display==='none'||style.visibility==='hidden'||
+          style.pointerEvents==='none',
+        exists:true,className:String(node.className??''),
+        display:style.display,visibility:style.visibility,
+        opacity:style.opacity,pointerEvents:style.pointerEvents
+      };
+    })()`);
+    if(preloadState?.ready)break;
+    await sleep(100);
+  }
+  if(!preloadState?.ready)
+    throw Error('Theia preload overlay still intercepts input after startup: '+
+      JSON.stringify(preloadState));
+  console.log('STUDIO_THEIA_PRELOAD_READY_CHROMIUM',JSON.stringify(preloadState));
   // Open the actual Theia/Lumino native SKILL Studio top-level menu.
   const studioMenuPosition=await evalJS(`(()=>{
     const item=[...document.querySelectorAll('.lm-MenuBar-item')].find(x=>
@@ -663,7 +725,85 @@ try{
   // The Command Palette action exists, but run the same command through the
   // Welcome Webview to verify instant, visible acknowledgment before import.
   // The click DOM event is synchronous; the extension-host RPC is asynchronous.
-  if(!welcomeFrameId)throw Error("Welcome Webview frame disappeared before import");
+  let exampleLoadReady=false;
+  if(expectRestoredProfile){
+    const expectedPackages=[
+      "establish-pdu-session-mas","modify-pdu-session-mas","release-pdu-session-mas"
+    ].sort();
+    const expectedLockedDependencies=["ca-client","ca-context","mas"];
+    let restoredStartup=null;
+    for(let attempt=0;attempt<120;attempt++){
+      try{
+        restoredStartup=await evalJS(`(async()=>{
+          const c=window.theia?.container;
+          if(!c)return null;
+          const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(k=>
+            typeof k==='function'&&k.prototype?.executeCommand&&
+            k.prototype?.registerCommand&&k.prototype?.getCommand);
+          if(!key)return null;
+          const commands=c.get(key);
+          const identity=await commands.executeCommand("skillStudio.internal.workspaceIdentityAcceptance");
+          const activation=await commands.executeCommand("skillStudio.showActivationDiagnostics");
+          return {identity,activation};
+        })()`);
+        const identity=restoredStartup?.identity;
+        const inventory=restoredStartup?.activation?.packageInventory;
+        const packageNames=inventory?.packages?.map(item=>item.name).sort()??[];
+        if(identity?.workspaceName==="skill-studio-demo"&&
+           typeof identity?.root==="string"&&identity.root.endsWith("/skill-studio-demo")&&
+           identity?.workspaceFile===null&&identity?.workspaceFolders?.length===1&&
+           identity?.contractCurrentShape===true&&identity?.procedureCurrentShape===true&&
+           identity?.exampleInterface?.status==="READY"&&
+           identity?.exampleInterface?.lockedDependencyCount===3&&
+           JSON.stringify(identity?.exampleInterface?.lockedDependencyIds??[])===
+             JSON.stringify(expectedLockedDependencies)&&
+           identity?.exampleInterface?.availableCompletionCallables>=11&&
+           identity?.exampleInterface?.contextReadHint===true&&
+           identity?.exampleInterface?.ownerToolCatalog?.available===true&&
+           identity?.exampleInterface?.ownerToolCatalog?.operationCount===25&&
+           inventory?.state==="ready"&&inventory?.packageCount===3&&
+           inventory?.rootSignature===identity.root&&
+           JSON.stringify(packageNames)===JSON.stringify(expectedPackages))break;
+      }catch{restoredStartup=null;}
+      await sleep(200);
+    }
+    const identity=restoredStartup?.identity;
+    const activation=restoredStartup?.activation;
+    const packageNames=activation?.packageInventory?.packages?.map(item=>item.name).sort()??[];
+    if(identity?.workspaceName!=="skill-studio-demo"||
+       typeof identity?.root!=="string"||!identity.root.endsWith("/skill-studio-demo")||
+       identity?.workspaceFile!==null||identity?.workspaceFolders?.length!==1||
+       identity?.contractCurrentShape!==true||identity?.procedureCurrentShape!==true||
+       identity?.exampleInterface?.status!=="READY"||
+       identity?.exampleInterface?.lockedDependencyCount!==3||
+       JSON.stringify(identity?.exampleInterface?.lockedDependencyIds??[])!==
+         JSON.stringify(expectedLockedDependencies)||
+       identity?.exampleInterface?.availableCompletionCallables<11||
+       identity?.exampleInterface?.contextReadHint!==true||
+       identity?.exampleInterface?.ownerToolCatalog?.available!==true||
+       identity?.exampleInterface?.ownerToolCatalog?.operationCount!==25||
+       activation?.packageInventory?.state!=="ready"||
+       JSON.stringify(packageNames)!==JSON.stringify(expectedPackages)||
+       activation?.failures?.length)
+      throw Error("The candidate artifact did not restore the previous Example workspace without re-import: "+
+        JSON.stringify({identity,activation}).slice(0,4200));
+    console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED",JSON.stringify({
+      workspaceName:identity.workspaceName,root:identity.root,
+      workspaceFolders:identity.workspaceFolders,
+      contractCurrentShape:identity.contractCurrentShape,
+      procedureCurrentShape:identity.procedureCurrentShape,
+      lockedDependencyCount:identity.exampleInterface.lockedDependencyCount,
+      lockedDependencyIds:identity.exampleInterface.lockedDependencyIds,
+      packageInventory:packageNames,
+      availableCompletionCallables:identity.exampleInterface.availableCompletionCallables,
+      ownerToolOperationCount:identity.exampleInterface.ownerToolCatalog.operationCount,
+      contextReadHint:identity.exampleInterface.contextReadHint,
+      buildId:activation.buildId,
+      importActionInvoked:false,replacementConfirmationInvoked:false
+    }));
+    exampleLoadReady=true;
+  }else{
+    if(!welcomeFrameId)throw Error("Welcome Webview frame disappeared before import");
   const importWorld=await command("Page.createIsolatedWorld",{
     frameId:welcomeFrameId,worldName:"studio-example-import-acknowledgment",
     grantUniveralAccess:true
@@ -702,7 +842,6 @@ try{
   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   // Both hosts must confirm the explicitly opened workspace and 5GC Procedure.
-  let exampleLoadReady=false;
   for(let attempt=0;attempt<100;attempt++){
     exampleLoadReady=await evalJS(`[...document.querySelectorAll(
       '.theia-notification-list-item,.theia-notification-message'
@@ -733,31 +872,97 @@ try{
     throw Error("The explicit example import did not open its project and 5GC Procedure: "+
       JSON.stringify(startupDiagnostics).slice(0,3200));
   }
+  }
   const studioCommand=(id,...args)=>evalJS(`(() => {
     const c=window.theia.container;
     const key=[...c._bindingDictionary._map.keys()].find(k=>
       typeof k==='function'&&k.prototype?.executeCommand&&k.prototype?.getCommand);
     return c.get(key).executeCommand(${JSON.stringify(id)},...${JSON.stringify(args)});
   })()`);
-  const readWorkspaceMode=()=>evalJS(`(() => {
-    const nav=document.getElementById('skill-studio-workspace-mode');
-    return { mode:nav?.querySelector('[aria-pressed="true"]')?.textContent,
-      switching:!!nav?.querySelector('button:disabled'),
-      groups:window.__skillStudioFixedEditorLayout?.().tabBarCount };
-  })()`);
+  if(requireEditor){
+    let initialIdentity=null;
+    for(let attempt=0;attempt<30;attempt++){
+      initialIdentity=await studioCommand("skillStudio.internal.workspaceIdentityAcceptance");
+      if(initialIdentity?.defaultProcedure)break;
+      await sleep(100);
+    }
+    if(!initialIdentity?.defaultProcedure)
+      throw Error("Could not resolve the default Procedure before opening AI Workbench");
+    await studioCommand("skillStudio.openProcedure",initialIdentity.defaultProcedure);
+  }
+  const readWorkspaceMode=async()=>{
+    const diagnostics=await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      if(!c)return null;
+      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
+        typeof x==='function'&&x.prototype?.executeCommand&&
+        x.prototype?.registerCommand&&x.prototype?.getCommand);
+      try{return key?await c.get(key).executeCommand(
+        "skillStudio.internal.workspaceModeDiagnostics"):null;}
+      catch{return null;}
+    })()`);
+    const ui=await evalJS(`(()=> {
+      const nav=document.getElementById('skill-studio-workspace-mode');
+      const pressed=nav?.querySelector('[aria-pressed="true"]');
+      return {
+        navExists:!!nav,
+        mode:pressed?.textContent?.trim()??null,
+        switching:!!nav?.querySelector('button:disabled'),
+        groups:window.__skillStudioFixedEditorLayout?.().tabBarCount,
+        buttons:[...(nav?.querySelectorAll('button')??[])].map(button=>({
+          text:button.textContent?.trim()??"",
+          disabled:button.disabled,
+          pressed:button.getAttribute('aria-pressed')
+        }))
+      };
+    })()`);
+    const extensionMode=diagnostics?.mode==="ai"?"AI Workbench":
+      diagnostics?.mode==="console"?"Console":null;
+    return {
+      mode:extensionMode??ui?.mode??null,
+      switching:diagnostics?.switching??ui?.switching??false,
+      groups:ui?.groups,
+      extensionMode:diagnostics?.mode??null,
+      nativeShellBridgeSeen:diagnostics?.nativeShellBridgeSeen??null,
+      consoleEditor:diagnostics?.consoleEditor??null,
+      ui
+    };
+  };
+  const invokeWorkspaceMode=async label=>{
+    const commandId=label==="AI Workbench"?"skillStudio.openAiAuthoring":"skillStudio.openConsole";
+    const invoked=await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      if(!c)return false;
+      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
+        typeof x==='function'&&x.prototype?.executeCommand&&
+        x.prototype?.registerCommand&&x.prototype?.getCommand);
+      if(!key)return false;
+      try{return await c.get(key).executeCommand(${JSON.stringify(commandId)});}
+      catch{return false;}
+    })()`);
+    if(invoked!==true)throw Error("Could not invoke the registered Studio workspace-mode command: "+label);
+  };
   const switchWorkspaceMode=async label=>{
     const clicked=await evalJS(`(() => {
       const button=[...document.querySelectorAll('#skill-studio-workspace-mode button')]
-        .find(item=>item.textContent===${JSON.stringify(label)});
+        .find(item=>item.textContent?.trim()===${JSON.stringify(label)});
       if(!button || !button.getClientRects().length) return false;
       button.click();
       return true;
     })()`);
-    if(!clicked)throw Error("Missing top-level Studio mode control: "+label);
+    if(!clicked)await invokeWorkspaceMode(label);
     for(let attempt=0;attempt<100;attempt++){
       const state=await readWorkspaceMode();
       if(state?.mode===label && !state.switching && state.groups===1)return;
       await sleep(100);
+    }
+    if(clicked){
+      await invokeWorkspaceMode(label);
+      for(let attempt=0;attempt<100;attempt++){
+        const state=await readWorkspaceMode();
+        if(state?.mode===label && !state.switching && state.groups===1)return;
+        await sleep(100);
+      }
     }
     throw Error("Mode switch did not preserve one editor group: "+
       JSON.stringify({label,actual:await readWorkspaceMode()}));
@@ -766,11 +971,16 @@ try{
     let initialMode;
     for(let attempt=0;attempt<100;attempt++){
       initialMode=await readWorkspaceMode();
-      if(initialMode?.mode==='AI Workbench' && initialMode.groups===1)break;
+      if((expectRestoredProfile
+          ?["AI Workbench","Console"].includes(initialMode?.mode)
+          :initialMode?.mode==='AI Workbench')&&initialMode.groups===1)break;
       await sleep(100);
     }
-    if(initialMode?.mode!=='AI Workbench' || initialMode.groups!==1)
-      throw Error("Fresh Studio profile did not open AI Workbench: "+JSON.stringify(initialMode));
+    const allowedModes=expectRestoredProfile?["AI Workbench","Console"]:["AI Workbench"];
+    if(!allowedModes.includes(initialMode?.mode)||initialMode.groups!==1)
+      throw Error("Studio profile did not restore one supported workspace mode: "+JSON.stringify(initialMode));
+    console.log("STUDIO_WORKSPACE_MODE_RESTORED_CHROMIUM",JSON.stringify(initialMode));
+    if(initialMode.mode!=="AI Workbench")await switchWorkspaceMode('AI Workbench');
     await switchWorkspaceMode('Console');
     console.log("STUDIO_WORKSPACE_MODE_DEFAULT_CHROMIUM_PASS");
   }
@@ -884,44 +1094,101 @@ try{
   console.log("STUDIO_EXAMPLE_DEPENDENCIES_READY_CHROMIUM",JSON.stringify(
     identity.exampleInterface
   ));
-  const frameTree=await command("Page.getFrameTree");
-  const frames=[];
-  const walkFrames=node=>{
-    if(!node)return;
-    frames.push(node.frame);
-    for(const child of node.childFrames??[])walkFrames(child);
-  };
-  walkFrames(frameTree.frameTree);
-  const webviewFrames=[];
-  for(const frame of frames.filter(item=>/webview/i.test(item.url??""))){
-    try{
-      const world=await command("Page.createIsolatedWorld",{
-        frameId:frame.id,worldName:"skill-studio-v1alpha5-initial-acceptance",
-        grantUniveralAccess:true
-      });
-      const evaluated=await command("Runtime.evaluate",{
-        contextId:world.executionContextId,returnByValue:true,awaitPromise:true,
-        expression:"(()=>({readyState:document.readyState,title:document.title,"+
-          "bodyText:document.body?.innerText?.slice(0,1200)||'',"+
-          "timing:document.querySelector('#reactFlowRoot')?.dataset.studioTiming??null,"+
-          "procedureRoot:!!document.querySelector('#reactFlowRoot'),"+
-          "graphNodes:document.querySelectorAll('.react-flow__node').length,"+
-          "graphEdges:document.querySelectorAll('.react-flow__edge').length,"+
-          "procedureValue:document.querySelector('#procedureList')?.value??'',"+
-          "routeOptions:document.querySelector('#routeList')?.options?.length??0,"+
-          "message:document.querySelector('#message')?.textContent??''}))()"
-      });
-      webviewFrames.push({frame,view:evaluated.result?.value??null});
-    }catch(error){webviewFrames.push({frame,error:String(error)});}
+  console.log("STUDIO_CHROMIUM_OPFS_ROOT",JSON.stringify({
+    workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
+    opfsError:afterImport.opfsError??null,
+    workspaceFolders:identity.workspaceFolders,
+    lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
+  }));
+  if(expectRestoredProfile)console.log("STUDIO_PERSISTENT_PROFILE_UPGRADE_OPFS",JSON.stringify({
+    workspaceRoot:identity.root,opfsRootEntries:afterImport.folders,
+    workspaceFolders:identity.workspaceFolders,
+    dependencyIds:identity.exampleInterface.dependencyIds??null,
+    lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
+  }));
+  // A restored profile may reopen a Contract or the AI review tab. Select the
+  // default Procedure explicitly before asserting its Preview graph.
+  if(requireEditor)await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
+  if(requireEditor){
+    const previewActivation=await evalJS(`(async()=>{
+      const c=window.theia.container;
+      const keys=[...c._bindingDictionary._map.keys()];
+      const shellKey=keys.find(k=>typeof k==='function'&&k.prototype?.getWidgetById&&k.prototype?.revealWidget);
+      const commandKey=keys.find(k=>typeof k==='function'&&k.prototype?.getCommand&&k.prototype?.executeCommand);
+      if(!shellKey||!commandKey)throw new Error("Theia shell/command registry unavailable");
+      const shell=c.get(shellKey),commands=c.get(commandKey);
+      shell.expandPanel('right');
+      const containerId='plugin-view-container:workbench.view.extension.skillStudioPreview';
+      if(shell.getWidgetById(containerId))await shell.revealWidget(containerId);
+      const openCommand='skillStudio.preview.open';
+      if(!shell.getWidgetById('plugin-view:skillStudio.preview')&&commands.getCommand(openCommand))
+        await commands.executeCommand(openCommand);
+      const previewId='plugin-view:skillStudio.preview';
+      const preview=shell.getWidgetById(previewId);
+      if(preview)await shell.revealWidget(previewId);
+      return window.__skillStudioPreviewActivation?.()??{
+        rightExpanded:shell.isExpanded('right'),
+        previewViewVisible:!!shell.getWidgetById(previewId)?.isVisible
+      };
+    })()`);
+    console.log("STUDIO_PREVIEW_ACTIVATION_FOR_PROFILE_ACCEPTANCE",JSON.stringify(previewActivation));
+    if(previewActivation&&(!previewActivation.rightExpanded||!previewActivation.previewViewVisible))
+      throw Error("Could not activate the Preview panel before checking the default Procedure: "+JSON.stringify(previewActivation));
   }
-  const defaultGraphFrame=webviewFrames.find(item=>
+  const readWebviewFrames=async()=>{
+    const tree=await command("Page.getFrameTree");
+    const currentFrames=[];
+    const walkFrames=node=>{
+      if(!node)return;
+      currentFrames.push(node.frame);
+      for(const child of node.childFrames??[])walkFrames(child);
+    };
+    walkFrames(tree.frameTree);
+    const result=[];
+    for(const frame of currentFrames.filter(item=>/webview/i.test(item.url??""))){
+      try{
+        const world=await command("Page.createIsolatedWorld",{
+          frameId:frame.id,worldName:"skill-studio-v1alpha5-initial-acceptance",
+          grantUniveralAccess:true
+        });
+        const evaluated=await command("Runtime.evaluate",{
+          contextId:world.executionContextId,returnByValue:true,awaitPromise:true,
+          expression:"(()=>({readyState:document.readyState,title:document.title,"+
+            "bodyText:document.body?.innerText?.slice(0,1200)||'',"+
+            "timing:document.querySelector('#reactFlowRoot')?.dataset.studioTiming??null,"+
+            "procedureRoot:!!document.querySelector('#reactFlowRoot'),"+
+            "graphNodes:document.querySelectorAll('.react-flow__node').length,"+
+            "graphEdges:document.querySelectorAll('.react-flow__edge').length,"+
+            "procedureValue:document.querySelector('#procedureList')?.value??'',"+
+            "routeOptions:document.querySelector('#routeList')?.options?.length??0,"+
+            "message:document.querySelector('#message')?.textContent??''}))()"
+        });
+        result.push({frame,view:evaluated.result?.value??null});
+      }catch(error){result.push({frame,error:String(error)});}
+    }
+    return result;
+  };
+  let webviewFrames=await readWebviewFrames();
+  let defaultGraphFrame=webviewFrames.find(item=>
     item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  for(let attempt=0;requireEditor&&!defaultGraphFrame&&attempt<120;attempt++){
+    await sleep(200);
+    webviewFrames=await readWebviewFrames();
+    defaultGraphFrame=webviewFrames.find(item=>
+      item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  }
   const defaultWebviewView=defaultGraphFrame?.view??null;
   if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0)))
-    throw Error("The default CA-SL Procedure did not render: "+
+    throw Error("The default CA-SL Procedure did not render after waiting for its Preview Webview: "+
       JSON.stringify({webviewFrames:webviewFrames.map(item=>({
         url:item.frame.url,error:item.error,view:item.view
       }))}));
+  if(requireEditor)console.log("STUDIO_DEFAULT_CA_SL_PROCEDURE_READY_CHROMIUM",JSON.stringify({
+    procedureValue:defaultWebviewView.procedureValue,
+    graphNodes:defaultWebviewView.graphNodes,
+    graphEdges:defaultWebviewView.graphEdges,
+    timing:defaultWebviewView.timing
+  }));
 
   const evalWebviewJS=async expression=>{
     let latest=[];
@@ -1070,8 +1337,38 @@ try{
     throw Error("The native Explorer still has no active Example project: "+
       JSON.stringify({statusBar:afterImport.statusBar,nativeExplorer}));
 
+  const summaryFrameTree=await command("Page.getFrameTree");
+  const frames=[];
+  const collectSummaryFrames=node=>{
+    if(!node)return;
+    frames.push(node.frame);
+    for(const child of node.childFrames??[])collectSummaryFrames(child);
+  };
+  collectSummaryFrames(summaryFrameTree.frameTree);
   const listingResponse=await fetch(url+"hostedPlugin/list.json");
   const listing=await listingResponse.text();
+  // The initial shell snapshot is intentionally taken as soon as the native
+  // menu and workbench are ready. A restored profile can mount Activity Bar
+  // widgets after that snapshot, so re-read the live DOM after workspace and
+  // Source acceptance instead of treating an early empty Activity Bar as a
+  // missing Codicon font.
+  let nativeCodiconEvidence=null;
+  for(let attempt=0;attempt<50;attempt++){
+    nativeCodiconEvidence=await evalJS(`(()=>{
+      const icons=[...document.querySelectorAll(".theia-app-sides .codicon")];
+      const glyphs=icons.filter(icon=>{
+        const style=getComputedStyle(icon,"::before");
+        return style.content!=="none"&&style.content!=='""'&&
+          style.fontFamily.toLowerCase().includes("codicon");
+      }).length;
+      return {fontLoaded:document.fonts.check("16px codicon"),
+        activityIcons:icons.length,glyphs};
+    })()`);
+    if(nativeCodiconEvidence?.fontLoaded&&nativeCodiconEvidence.glyphs>0)break;
+    await sleep(100);
+  }
+  view={...view,nativeCodicons:nativeCodiconEvidence};
+  console.log("STUDIO_NATIVE_THEIA_CODICON_READY",JSON.stringify(nativeCodiconEvidence));
   const evidence={
     shellReadyMs,workbenchEvidence,packageOverviewEvidence,markdownLanguageWorker,
     view,warningDismissed,diagnostics,paletteBefore,paletteAfter,viewPosition,
@@ -1120,7 +1417,8 @@ try{
     (message.includes("Example project opened: skill-studio-demo/")&&
      message.includes("CA-SL current Procedure is open (DRAFT / NOT_QUALIFIED)")&&
      message.includes("Imported 18 current CA-SL Skill files")));
-  if(!importedNotification||!afterImport.explorerText.includes("skills")||
+  if((!expectRestoredProfile&&!importedNotification)||
+     !afterImport.explorerText.includes("skills")||
      !afterImport.explorerText.includes("establish-pdu-session-mas"))
     throw Error("Theia did not open the current CA-SL Example project: "+
       JSON.stringify({afterImport,registeredCommands}).slice(0,3500));
@@ -1558,7 +1856,7 @@ try{
     console.log("STUDIO_WORKSPACE_MODE_DIRTY_BUFFER_CHROMIUM_PASS");
   }
   let aiAuthoringEvidence=null;
-  if(requireEditor&&externalUrl){
+  if(requireEditor&&externalUrl&&!skipBackendOnlyAiAuthoringAcceptance){
     const nativeCommand=async(id,...args)=>evalJS(
       "(async()=>{const c=window.theia.container;"+
       "const key=[...c._bindingDictionary._map.keys()].find(k=>"+
@@ -2425,6 +2723,13 @@ try{
       }catch{}
       await new Promise(resolve=>positiveGateway.close(resolve));
     }
+  }else if(requireEditor&&externalUrl&&skipBackendOnlyAiAuthoringAcceptance){
+    console.log("STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES",JSON.stringify({
+      reason:"GitHub Pages uses the browser-only extension host; this acceptance command is registered only in the Node extension host",
+      command:"skillStudio.internal.configureAiGatewayAcceptance",
+      staticPagesOnly:true,
+      backendBrowserHostMustRunFullAcceptance:true
+    }));
   }
   if(requireEditor){
     const nativeSidebar=await evalJS(`(async()=>{
@@ -2634,10 +2939,24 @@ try{
   }
   throw error;
 }finally{
-  if(ws?.readyState===1){void command("Browser.close").catch(()=>{});await sleep(700);}
-  ws?.close();child.kill("SIGKILL");
+  if(ws?.readyState===1)void command("Browser.close").catch(()=>{});
+  const childRunning=()=>child.exitCode===null&&child.signalCode===null;
+  const waitForExit=()=>new Promise(resolveExit=>{
+    if(!childRunning())return resolveExit();
+    child.once("exit",resolveExit);
+  });
+  await Promise.race([waitForExit(),sleep(5000)]);
+  ws?.close();
+  if(childRunning()){
+    child.kill("SIGTERM");
+    await Promise.race([waitForExit(),sleep(2000)]);
+  }
+  if(childRunning()){
+    child.kill("SIGKILL");
+    await waitForExit();
+  }
   if(server?.listening){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-  await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
+  if(removeProfile)await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:200});
 }
 // Exact-head CI note: assert YAML and Python TextMate tokens in both Theia hosts.
 

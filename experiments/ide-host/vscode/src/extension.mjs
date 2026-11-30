@@ -622,6 +622,8 @@ export async function activate(context){
           status:dependencies?.status,
           imported:Boolean(interfaceSnapshot),
           lockedDependencyCount:dependencies?.snapshots?.length??0,
+          lockedDependencyIds:(dependencies?.snapshots??[])
+            .map(item=>item.id).filter(Boolean).sort(),
           availableCompletionCallables:interfaceHints.length,
           contextReadHint:interfaceHints.some(item=>
             item.id==="ca-client::openamsm.smf.mas.sc.query"&&

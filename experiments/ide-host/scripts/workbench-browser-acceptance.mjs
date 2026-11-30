@@ -135,8 +135,35 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     "const r=active?.getBoundingClientRect();"+
     "return {previous:active?{label:active.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}:null};})()");
   // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
+  // The view may be persisted as collapsed in an upgraded profile. Focus its
+  // generated TreeView command explicitly; focusing only the Explorer container
+  // does not expand a collapsed child view and synthetic header.click() is inert
+  // in Theia's restored ViewContainerPart.
   await invoke('workbench.files.action.focusFilesExplorer');
-  await sleep(400);
+  await invoke('skillStudio.packages.focus');
+  await invoke('skillStudio.refreshPackages');
+  const packageExplorerReveal=await evalJS(`(()=>{
+    const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+      .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+        x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+    const part=header?.closest('.part');
+    const rect=part?.getBoundingClientRect();
+    const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
+    const visibleNodes=nodes.filter(node=>{
+      const r=node.getBoundingClientRect();
+      return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+        r.right>0&&r.bottom>0;
+    }).length;
+    return {found:Boolean(header),partHeight:rect?.height??null,
+      headerClass:header?.className??null,
+      ariaExpanded:header?.getAttribute('aria-expanded')??null,
+      treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
+  })()`);
+  console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
+  if(!packageExplorerReveal?.found||packageExplorerReveal.visibleNodeCount===0)
+    throw Error('Native Package Explorer view did not become visible after its focus command: '+
+      JSON.stringify(packageExplorerReveal));
+  await sleep(200);
   const readTreeRows=()=>evalJS(
     "(()=>{const header=[...document.querySelectorAll('.theia-view-container-part-header')]"+
     ".find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&"+
@@ -1131,12 +1158,14 @@ export async function runWorkbenchAcceptance({
           const r=node.getBoundingClientRect();return r.width>150&&r.height>100;
         });
       const lines=[...(editor?.querySelectorAll('.view-lines .view-line')??[])];
-      const line=lines.find(node=>node.textContent.replace(/\\u00a0/g,' ')
-        .includes('predicate: establishment.request.supported'));
+      const normalize=value=>String(value??'').replace(/\\u00a0/g,' ').trim();
+      const line=lines.find(node=>normalize(node.textContent).includes('predicate:'));
+      const match=normalize(line?.textContent).match(/predicate:\\s*["']?([^\\s,"']+)/);
+      const tokenText=match?.[1]??null;
       const span=[...(line?.querySelectorAll('span')??[])].find(node=>
-        node.textContent.replace(/\\u00a0/g,' ').trim()==='establishment.request.supported');
+        normalize(node.textContent)===tokenText);
       return {visible:!!editor&&editor.getBoundingClientRect().width>150,
-        lineText:line?.textContent??null,text:span?.textContent??null,
+        lineText:line?.textContent??null,tokenText,text:span?.textContent??null,
         color:span?getComputedStyle(span).color:null,className:span?.className??null};
     })()`);
     const outcomeMarker=await nativeCommand("skillStudio.internal.revealSemanticColorAcceptance");
@@ -1330,11 +1359,39 @@ export async function runWorkbenchAcceptance({
   // to the single right-side Studio Preview WebviewView.
   const skillGuideUri=defaultProcedureUri.replace(
     /\/assurance\/procedure\.yaml$/,"/SKILL.md");
+  // Read the original document length from the actual native Source model
+  // before installing the temporary long fixture. This works against both the
+  // previous deployed artifact and the candidate; the old artifact's internal
+  // acceptance command does not return the newer diagnostic field.
+  const markdownOriginalSourceOpened=await nativeCommand(
+    "skillStudio.internal.markdownPreviewOpenAcceptance","establish-pdu-session-mas","SKILL.md");
+  if(markdownOriginalSourceOpened!==skillGuideUri)
+    throw Error("Could not open the exact original Markdown Source before fixture setup: "+
+      JSON.stringify(markdownOriginalSourceOpened));
+  const markdownOriginalSourcePair=await assertSourceVisualPair(
+    evalJS,sleep,"SKILL.md","original v1alpha5 Markdown Source + Preview");
+  const markdownOriginalModelExpression="(()=>{const c=window.theia.container;"+
+    "const key=[...c._bindingDictionary._map.keys()].find(k=>"+
+    "typeof k==='function'&&k.prototype?.activateWidget&&k.prototype?.addWidget);"+
+    "if(!key)return null;const shell=c.get(key);"+
+    "const widget=shell.getWidgets('main').find(item=>"+
+    "item.id==="+JSON.stringify(markdownOriginalSourcePair.source.id)+");"+
+    "return widget?.editor?.getControl?.()?.getModel?.()?.getLineCount?.()??null;})()";
+  let markdownOriginalLineCount=null;
+  for(let attempt=0;attempt<35;attempt++){
+    markdownOriginalLineCount=await evalJS(markdownOriginalModelExpression);
+    if(Number.isSafeInteger(markdownOriginalLineCount)&&markdownOriginalLineCount>0)break;
+    await sleep(120);
+  }
+  if(!Number.isSafeInteger(markdownOriginalLineCount)||markdownOriginalLineCount<2)
+    throw Error("Could not read the original Markdown document line count from native Source: "+
+      JSON.stringify({markdownOriginalSourcePair,markdownOriginalLineCount}));
   const markdownFixture=await nativeCommand(
     "skillStudio.internal.markdownPreviewAcceptance","establish-pdu-session-mas");
-  if(markdownFixture?.uri!==skillGuideUri||!(markdownFixture.lineCount>150))
-    throw Error("Studio Markdown Preview fixture did not open the exact v1alpha5 Skill guide: "+
-      JSON.stringify(markdownFixture));
+  if(markdownFixture?.uri!==skillGuideUri||!(markdownFixture.lineCount>150)||
+     markdownFixture.lineCount<=markdownOriginalLineCount)
+    throw Error("Studio Markdown Preview fixture did not replace the exact original v1alpha5 Skill guide: "+
+      JSON.stringify({markdownFixture,markdownOriginalLineCount}));
   const markdownPreview=await waitStudioMarkdown(view=>
     view.heading==="Studio Markdown Preview Acceptance"&&
     view.bodyText.includes("INITIAL")&&view.bodyText.includes("Renderer")&&
@@ -1377,31 +1434,62 @@ export async function runWorkbenchAcceptance({
     safeLink:safeMarkdownLink,traversalLink:traversalMarkdownLink,
     missingLink:missingMarkdownLink,csp:blockedMissingView.view.csp
   }));
-  await assertSourceVisualPair(evalJS,sleep,"SKILL.md","v1alpha5 Markdown Source + Preview");
+  // Re-focus the exact Markdown Source document after the Preview has rendered.
+  // A restored profile can leave another Source widget active while the right
+  // Preview remains visible; never infer the target editor from generic DOM order.
+  const markdownSourceOpened=await nativeCommand(
+    "skillStudio.internal.markdownPreviewOpenAcceptance","establish-pdu-session-mas","SKILL.md");
+  if(markdownSourceOpened!==markdownFixture.uri)
+    throw Error("Markdown Source reopen resolved a different document: "+
+      JSON.stringify({markdownSourceOpened,expected:markdownFixture.uri}));
+  const markdownSourcePair=await assertSourceVisualPair(
+    evalJS,sleep,"SKILL.md","v1alpha5 Markdown Source + Preview");
   // The Preview renderer can look correct while native Markdown SOURCE is plain
-  // monochrome text. Require actual TextMate styles in the Monaco Source pane;
-  // no current Compiler, Language Service, or Package qualification is involved.
+  // monochrome text. Inspect Monaco inside the exact Theia Source widget returned
+  // by the single-group layout assertion, not the first editor-like DOM node.
   let markdownTextMate=null;
   for(let attempt=0;attempt<35;attempt++){
     markdownTextMate=await evalJS(`(()=>{
-      const editors=[...document.querySelectorAll('.monaco-editor')].filter(node=>{
-        const r=node.getBoundingClientRect();
-        return r.width>150&&r.height>100&&node.querySelector('.view-lines');
-      });
-      const editor=editors.find(node=>
-        node.closest('.lm-Widget')?.textContent?.includes('Studio Markdown Preview Acceptance'))??
-        editors[0];
+      const c=window.theia.container;
+      const key=[...c._bindingDictionary._map.keys()].find(k=>
+        typeof k==='function'&&k.prototype?.activateWidget&&k.prototype?.addWidget);
+      if(!key)throw Error('Theia shell missing for Markdown Source TextMate check');
+      const shell=c.get(key);
+      const widget=shell.getWidgets('main').find(item=>
+        item.id===${JSON.stringify(markdownSourcePair.source.id)});
+      const control=widget?.editor?.getControl?.()??null;
+      const model=control?.getModel?.()??null;
+      const beforeScroll=control?{
+        top:control.getScrollTop?.()??null,left:control.getScrollLeft?.()??null,
+        modelLength:model?.getValueLength?.()??null,
+        modelLineCount:model?.getLineCount?.()??null
+      }:null;
+      // The previous profile may restore a Markdown editor's scroll offsets
+      // against a changed viewport. Re-anchor this acceptance fixture at the
+      // first source line before checking the actual TextMate DOM.
+      if(control&&model&&model.getValueLength()>0){
+        control.setScrollPosition({scrollTop:0,scrollLeft:0});
+        control.revealPosition({lineNumber:1,column:1});
+        control.layout?.();
+      }
+      const editor=widget?.node?.querySelector('.monaco-editor')??null;
+      const rect=editor?.getBoundingClientRect?.();
       const spans=[...(editor?.querySelectorAll('.view-lines span')??[])];
-      return {visible:Boolean(editor),tokenCount:spans.length,
+      return {visible:Boolean(editor&&rect&&rect.width>150&&rect.height>100),
+        sourceWidgetFound:Boolean(widget),sourceWidgetId:widget?.id??null,
+        sourceDomId:widget?.node?.id??null,tokenCount:spans.length,
         colors:[...new Set(spans.map(node=>getComputedStyle(node).color))],
-        visibleText:editor?.querySelector('.view-lines')?.innerText?.slice(0,160)??''};
+        visibleText:editor?.querySelector('.view-lines')?.innerText?.slice(0,160)??'',
+        beforeScroll,afterScroll:control?{
+          top:control.getScrollTop?.()??null,left:control.getScrollLeft?.()??null
+        }:null};
     })()`);
     if(markdownTextMate?.visible&&markdownTextMate.colors.length>=3)break;
     await sleep(120);
   }
   if(!markdownTextMate?.visible||markdownTextMate.colors.length<3)
-    throw Error("Native Markdown Source TextMate colors missing (Preview is independent): "+
-      JSON.stringify(markdownTextMate));
+    throw Error("Native Markdown Source TextMate colors missing in the exact Source widget (Preview is independent): "+
+      JSON.stringify({markdownSourcePair,markdownTextMate}));
   console.log("STUDIO_NATIVE_MARKDOWN_TEXTMATE_CHROMIUM",JSON.stringify(markdownTextMate));
 
 
@@ -1459,6 +1547,30 @@ export async function runWorkbenchAcceptance({
       missingLink:missingMarkdownLink}
   };
   console.log("STUDIO_CURRENT_LANGUAGE_MARKDOWN_PREVIEW_CHROMIUM",JSON.stringify(markdownEvidence));
+  // The fixture is about to shrink from 377 lines back to the original Skill
+  // guide. Reveal line 1 first so the built-in Markdown worker never receives
+  // a stale visible-range line from the longer temporary document.
+  const markdownRestoreAnchor=await nativeCommand(
+    "skillStudio.internal.markdownPreviewRevealSourceAcceptance",markdownFixture.uri,1);
+  if(markdownRestoreAnchor?.line!==1)
+    throw Error("Could not anchor Markdown Source at line 1 before restoring original content");
+  // revealRange() returns before Theia's visible-range event has necessarily
+  // reached the built-in Markdown worker. Wait until the real editor range is
+  // within the ORIGINAL (shorter) document before replacing the long fixture;
+  // otherwise the worker can call TextDocument.lineAt() with a stale line.
+  let markdownRestoreState=null;
+  for(let attempt=0;attempt<80;attempt++){
+    markdownRestoreState=await nativeCommand(
+      "skillStudio.internal.markdownPreviewSourceStateAcceptance",markdownFixture.uri);
+    const range=markdownRestoreState?.visibleRanges?.[0];
+    if(range?.start===1&&range.end<=markdownOriginalLineCount)break;
+    await sleep(50);
+  }
+  const restoreRange=markdownRestoreState?.visibleRanges?.[0];
+  if(restoreRange?.start!==1||restoreRange.end>markdownOriginalLineCount)
+    throw Error("Markdown Source viewport did not settle inside the original document before restore: "+
+      JSON.stringify({markdownRestoreState,originalLineCount:markdownOriginalLineCount}));
+  await sleep(200);
   await nativeCommand("skillStudio.internal.restoreMarkdownPreviewAcceptance",markdownFixture.uri);
   const restoredMarkdown=await waitStudioMarkdown(view=>
     view.heading?.includes("Establish PDU Session"),

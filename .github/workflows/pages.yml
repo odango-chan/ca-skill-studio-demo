@@ -30,7 +30,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: skill-studio-pages-${{ github.head_ref || github.ref }}
+  # v2 isolates this run from the orphaned pre-bounded artifact-download job.
+  group: skill-studio-pages-v2-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -83,6 +84,8 @@ jobs:
       - name: Build Theia Web extension for default online workbench
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/spike/ide-extension-theia-host'
         working-directory: ide-source
+        env:
+          STUDIO_BUILD_ID: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           npm ci --no-audit --no-fund
           # Browser LSP has two separately locked dependency roots. Without
@@ -182,6 +185,138 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: main-source/dist
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+  persistent-profile-upgrade:
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      npm_config_audit: "false"
+      npm_config_fund: "false"
+    steps:
+      - name: Checkout exact candidate test harness
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate-source
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install candidate smoke dependencies
+        working-directory: candidate-source
+        run: npm ci --no-audit --no-fund
+      - name: Resolve the exact currently deployed Pages identity
+        id: previous
+        env:
+          PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "${PAGE_URL%/}/build-info.json" -o "$RUNNER_TEMP/previous-pages-build-info.json"
+          node --input-type=module - "$RUNNER_TEMP/previous-pages-build-info.json" "$GITHUB_OUTPUT" <<'NODE'
+          import {readFileSync,appendFileSync} from "node:fs";
+          const info=JSON.parse(readFileSync(process.argv[2],"utf8"));
+          if(info.schemaVersion!==2||! /^[0-9a-f]{40}$/.test(info.sourceSha??"")||
+             info.workflowSha!==info.sourceSha||!/^\d+$/.test(String(info.workflowRunId??"")))
+            throw new Error("Live Pages build-info.json has no exact deployed artifact identity: "+JSON.stringify(info));
+          const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+info.workflowRunId+"/artifacts?per_page=100";
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(30_000)});
+          if(!response.ok)throw new Error("Cannot list deployed workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
+          const payload=await response.json();
+          const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(info.workflowRunId)&&a.workflow_run?.head_sha===info.sourceSha);
+          if(matches.length!==1)throw new Error("Expected exactly one unexpired github-pages artifact for the deployed workflow run and source SHA: "+JSON.stringify(matches));
+          const artifact=matches[0];
+          if(!Number.isSafeInteger(artifact.size_in_bytes)||!/^sha256:[a-f0-9]{64}$/.test(artifact.digest??""))
+            throw new Error("Deployed Pages artifact has no verifiable size/digest: "+JSON.stringify(artifact));
+          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\nrun_id="+info.workflowRunId+"\nartifact_id="+artifact.id+"\nartifact_size="+artifact.size_in_bytes+"\nartifact_digest="+artifact.digest+"\n");
+          console.log("STUDIO_PREVIOUS_DEPLOYED_PAGES_IDENTITY",JSON.stringify({...info,artifactId:artifact.id,artifactSize:artifact.size_in_bytes,artifactDigest:artifact.digest}));
+          NODE
+      - name: Resolve exact candidate Pages artifact
+        id: candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          node --input-type=module - "$GITHUB_OUTPUT" <<'NODE'
+          import {appendFileSync} from "node:fs";
+          const runId=process.env.GITHUB_RUN_ID;
+          const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+runId+"/artifacts?per_page=100";
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(30_000)});
+          if(!response.ok)throw new Error("Cannot list candidate workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
+          const payload=await response.json();
+          const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(runId)&&a.workflow_run?.head_sha===process.env.CANDIDATE_SOURCE_SHA);
+          if(matches.length!==1)throw new Error("Expected exactly one unexpired candidate github-pages artifact for this workflow run and source SHA: "+JSON.stringify(matches));
+          const artifact=matches[0];
+          if(!Number.isSafeInteger(artifact.size_in_bytes)||!/^sha256:[a-f0-9]{64}$/.test(artifact.digest??""))
+            throw new Error("Candidate Pages artifact has no verifiable size/digest: "+JSON.stringify(artifact));
+          appendFileSync(process.argv[2],"artifact_id="+artifact.id+"\nartifact_size="+artifact.size_in_bytes+"\nartifact_digest="+artifact.digest+"\n");
+          console.log("STUDIO_CANDIDATE_PAGES_ARTIFACT_IDENTITY",JSON.stringify({runId,artifactId:artifact.id,artifactSize:artifact.size_in_bytes,artifactDigest:artifact.digest}));
+          NODE
+      - name: Download exact previously deployed Pages artifact by ID
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node candidate-source/experiments/ide-host/scripts/download-github-artifact.mjs \
+            "${{ steps.previous.outputs.artifact_id }}" \
+            "${{ steps.previous.outputs.artifact_size }}" \
+            "${{ steps.previous.outputs.artifact_digest }}" \
+            previous-pages-artifact.zip
+          unzip -tq previous-pages-artifact.zip
+          mkdir -p previous-pages-artifact
+          unzip -q previous-pages-artifact.zip -d previous-pages-artifact
+          test -s previous-pages-artifact/artifact.tar
+      - name: Download exact candidate Pages artifact by ID
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node candidate-source/experiments/ide-host/scripts/download-github-artifact.mjs \
+            "${{ steps.candidate.outputs.artifact_id }}" \
+            "${{ steps.candidate.outputs.artifact_size }}" \
+            "${{ steps.candidate.outputs.artifact_digest }}" \
+            candidate-pages-artifact.zip
+          unzip -tq candidate-pages-artifact.zip
+          mkdir -p candidate-pages-artifact
+          unzip -q candidate-pages-artifact.zip -d candidate-pages-artifact
+          test -s candidate-pages-artifact/artifact.tar
+      - name: Extract and verify the two immutable Pages artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p previous-pages candidate-pages
+          test -s previous-pages-artifact/artifact.tar
+          test -s candidate-pages-artifact/artifact.tar
+          tar -xf previous-pages-artifact/artifact.tar -C previous-pages
+          tar -xf candidate-pages-artifact/artifact.tar -C candidate-pages
+          test -s previous-pages/build-info.json
+          test -s candidate-pages/build-info.json
+      - name: Run same-origin persistent-profile upgrade acceptance
+        working-directory: candidate-source
+        env:
+          THEIA_EXPECTED_PREVIOUS_SHA: ${{ steps.previous.outputs.sha }}
+          THEIA_EXPECTED_PREVIOUS_RUN_ID: ${{ steps.previous.outputs.run_id }}
+          THEIA_EXPECTED_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          THEIA_EXPECTED_CANDIDATE_RUN_ID: ${{ github.run_id }}
+          THEIA_UPGRADE_BASE_PATH: "/ca-skill-studio-demo"
+          THEIA_UPGRADE_PORT: "4173"
+        run: |
+          node experiments/ide-host/scripts/theia-persistent-profile-upgrade.mjs \
+            ../previous-pages ../candidate-pages "$RUNNER_TEMP/skill-studio-upgrade-profile-$GITHUB_RUN_ID"
+      - name: Upload isolated profile on acceptance failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-studio-persistent-profile-upgrade-debug
+          path: ${{ runner.temp }}/skill-studio-upgrade-profile-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 3
 
   deploy:
     needs: build
