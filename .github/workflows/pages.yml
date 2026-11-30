@@ -213,33 +213,76 @@ jobs:
       - name: Resolve the exact currently deployed Pages identity
         id: previous
         env:
-          PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          PAGE_URL: https://\${{ github.repository_owner }}.github.io/\${{ github.event.repository.name }}
+          GITHUB_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error "${PAGE_URL%/}/build-info.json" -o "$RUNNER_TEMP/previous-pages-build-info.json"
+          curl --fail --silent --show-error "\${PAGE_URL%/}/build-info.json" -o "$RUNNER_TEMP/previous-pages-build-info.json"
           node --input-type=module - "$RUNNER_TEMP/previous-pages-build-info.json" "$GITHUB_OUTPUT" <<'NODE'
           import {readFileSync,appendFileSync} from "node:fs";
           const info=JSON.parse(readFileSync(process.argv[2],"utf8"));
           if(info.schemaVersion!==2||! /^[0-9a-f]{40}$/.test(info.sourceSha??"")||
-             info.workflowSha!==info.sourceSha||!/^\d+$/.test(String(info.workflowRunId??"")))
+             info.workflowSha!==info.sourceSha||!/^\\d+$/.test(String(info.workflowRunId??"")))
             throw new Error("Live Pages build-info.json has no exact deployed artifact identity: "+JSON.stringify(info));
-          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\nrun_id="+info.workflowRunId+"\n");
-          console.log("STUDIO_PREVIOUS_DEPLOYED_PAGES_IDENTITY",JSON.stringify(info));
+          const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+info.workflowRunId+"/artifacts?per_page=100";
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"}});
+          if(!response.ok)throw new Error("Cannot list deployed workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
+          const payload=await response.json();
+          const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(info.workflowRunId)&&a.workflow_run?.head_sha===info.sourceSha);
+          if(matches.length!==1)throw new Error("Expected exactly one unexpired github-pages artifact for the deployed workflow run and source SHA: "+JSON.stringify(matches));
+          const artifact=matches[0];
+          if(!Number.isSafeInteger(artifact.size_in_bytes)||!/^sha256:[a-f0-9]{64}$/.test(artifact.digest??""))
+            throw new Error("Deployed Pages artifact has no verifiable size/digest: "+JSON.stringify(artifact));
+          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\\nrun_id="+info.workflowRunId+"\\nartifact_id="+artifact.id+"\\nartifact_size="+artifact.size_in_bytes+"\\nartifact_digest="+artifact.digest+"\\n");
+          console.log("STUDIO_PREVIOUS_DEPLOYED_PAGES_IDENTITY",JSON.stringify({...info,artifactId:artifact.id,artifactSize:artifact.size_in_bytes,artifactDigest:artifact.digest}));
           NODE
-      - name: Download exact previously deployed Pages artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: github-pages
-          path: previous-pages-artifact
-          run-id: ${{ steps.previous.outputs.run_id }}
-          github-token: ${{ github.token }}
-      - name: Download exact candidate Pages artifact from this workflow run
-        uses: actions/download-artifact@v4
-        with:
-          name: github-pages
-          path: candidate-pages-artifact
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
+      - name: Resolve exact candidate Pages artifact
+        id: candidate
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          node --input-type=module - "$GITHUB_OUTPUT" <<'NODE'
+          import {appendFileSync} from "node:fs";
+          const runId=process.env.GITHUB_RUN_ID;
+          const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+runId+"/artifacts?per_page=100";
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"}});
+          if(!response.ok)throw new Error("Cannot list candidate workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
+          const payload=await response.json();
+          const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(runId)&&a.workflow_run?.head_sha===process.env.GITHUB_SHA);
+          if(matches.length!==1)throw new Error("Expected exactly one unexpired candidate github-pages artifact for this workflow run and source SHA: "+JSON.stringify(matches));
+          const artifact=matches[0];
+          if(!Number.isSafeInteger(artifact.size_in_bytes)||!/^sha256:[a-f0-9]{64}$/.test(artifact.digest??""))
+            throw new Error("Candidate Pages artifact has no verifiable size/digest: "+JSON.stringify(artifact));
+          appendFileSync(process.argv[2],"artifact_id="+artifact.id+"\\nartifact_size="+artifact.size_in_bytes+"\\nartifact_digest="+artifact.digest+"\\n");
+          console.log("STUDIO_CANDIDATE_PAGES_ARTIFACT_IDENTITY",JSON.stringify({runId,artifactId:artifact.id,artifactSize:artifact.size_in_bytes,artifactDigest:artifact.digest}));
+          NODE
+      - name: Download exact previously deployed Pages artifact by ID
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+        run: |
+          node experiments/ide-host/scripts/download-github-artifact.mjs \\
+            "\${{ steps.previous.outputs.artifact_id }}" \\
+            "\${{ steps.previous.outputs.artifact_size }}" \\
+            "\${{ steps.previous.outputs.artifact_digest }}" \\
+            previous-pages-artifact.zip
+          unzip -tq previous-pages-artifact.zip
+          mkdir -p previous-pages-artifact
+          unzip -q previous-pages-artifact.zip -d previous-pages-artifact
+          test -s previous-pages-artifact/artifact.tar
+      - name: Download exact candidate Pages artifact by ID
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+        run: |
+          node experiments/ide-host/scripts/download-github-artifact.mjs \\
+            "\${{ steps.candidate.outputs.artifact_id }}" \\
+            "\${{ steps.candidate.outputs.artifact_size }}" \\
+            "\${{ steps.candidate.outputs.artifact_digest }}" \\
+            candidate-pages-artifact.zip
+          unzip -tq candidate-pages-artifact.zip
+          mkdir -p candidate-pages-artifact
+          unzip -q candidate-pages-artifact.zip -d candidate-pages-artifact
+          test -s candidate-pages-artifact/artifact.tar
       - name: Extract and verify the two immutable Pages artifacts
         run: |
           set -euo pipefail
