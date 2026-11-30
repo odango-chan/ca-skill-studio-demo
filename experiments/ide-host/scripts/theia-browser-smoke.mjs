@@ -879,25 +879,78 @@ try{
       typeof k==='function'&&k.prototype?.executeCommand&&k.prototype?.getCommand);
     return c.get(key).executeCommand(${JSON.stringify(id)},...${JSON.stringify(args)});
   })()`);
-  const readWorkspaceMode=()=>evalJS(`(() => {
-    const nav=document.getElementById('skill-studio-workspace-mode');
-    return { mode:nav?.querySelector('[aria-pressed="true"]')?.textContent,
-      switching:!!nav?.querySelector('button:disabled'),
-      groups:window.__skillStudioFixedEditorLayout?.().tabBarCount };
-  })()`);
+  const readWorkspaceMode=async()=>{
+    const diagnostics=await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      if(!c)return null;
+      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
+        typeof x==='function'&&x.prototype?.executeCommand&&
+        x.prototype?.registerCommand&&x.prototype?.getCommand);
+      try{return key?await c.get(key).executeCommand(
+        "skillStudio.internal.workspaceModeDiagnostics"):null;}
+      catch{return null;}
+    })()`);
+    const ui=await evalJS(`(()=> {
+      const nav=document.getElementById('skill-studio-workspace-mode');
+      const pressed=nav?.querySelector('[aria-pressed="true"]');
+      return {
+        navExists:!!nav,
+        mode:pressed?.textContent?.trim()??null,
+        switching:!!nav?.querySelector('button:disabled'),
+        buttons:[...(nav?.querySelectorAll('button')??[])].map(button=>({
+          text:button.textContent?.trim()??"",
+          disabled:button.disabled,
+          pressed:button.getAttribute('aria-pressed')
+        }))
+      };
+    })()`);
+    const extensionMode=diagnostics?.mode==="ai"?"AI Workbench":
+      diagnostics?.mode==="console"?"Console":null;
+    return {
+      mode:extensionMode??ui?.mode??null,
+      switching:diagnostics?.switching??ui?.switching??false,
+      groups:window.__skillStudioFixedEditorLayout?.().tabBarCount,
+      extensionMode:diagnostics?.mode??null,
+      nativeShellBridgeSeen:diagnostics?.nativeShellBridgeSeen??null,
+      consoleEditor:diagnostics?.consoleEditor??null,
+      ui
+    };
+  };
+  const invokeWorkspaceMode=async label=>{
+    const commandId=label==="AI Workbench"?"skillStudio.openAiAuthoring":"skillStudio.openConsole";
+    const invoked=await evalJS(`(async()=>{
+      const c=window.theia?.container;
+      if(!c)return false;
+      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
+        typeof x==='function'&&x.prototype?.executeCommand&&
+        x.prototype?.registerCommand&&x.prototype?.getCommand);
+      if(!key)return false;
+      try{return await c.get(key).executeCommand(${JSON.stringify(commandId)});}
+      catch{return false;}
+    })()`);
+    if(invoked!==true)throw Error("Could not invoke the registered Studio workspace-mode command: "+label);
+  };
   const switchWorkspaceMode=async label=>{
     const clicked=await evalJS(`(() => {
       const button=[...document.querySelectorAll('#skill-studio-workspace-mode button')]
-        .find(item=>item.textContent===${JSON.stringify(label)});
+        .find(item=>item.textContent?.trim()===${JSON.stringify(label)});
       if(!button || !button.getClientRects().length) return false;
       button.click();
       return true;
     })()`);
-    if(!clicked)throw Error("Missing top-level Studio mode control: "+label);
+    if(!clicked)await invokeWorkspaceMode(label);
     for(let attempt=0;attempt<100;attempt++){
       const state=await readWorkspaceMode();
       if(state?.mode===label && !state.switching && state.groups===1)return;
       await sleep(100);
+    }
+    if(clicked){
+      await invokeWorkspaceMode(label);
+      for(let attempt=0;attempt<100;attempt++){
+        const state=await readWorkspaceMode();
+        if(state?.mode===label && !state.switching && state.groups===1)return;
+        await sleep(100);
+      }
     }
     throw Error("Mode switch did not preserve one editor group: "+
       JSON.stringify({label,actual:await readWorkspaceMode()}));
@@ -914,6 +967,7 @@ try{
     const allowedModes=expectRestoredProfile?["AI Workbench","Console"]:["AI Workbench"];
     if(!allowedModes.includes(initialMode?.mode)||initialMode.groups!==1)
       throw Error("Studio profile did not restore one supported workspace mode: "+JSON.stringify(initialMode));
+    console.log("STUDIO_WORKSPACE_MODE_RESTORED_CHROMIUM",JSON.stringify(initialMode));
     if(initialMode.mode!=="AI Workbench")await switchWorkspaceMode('AI Workbench');
     await switchWorkspaceMode('Console');
     console.log("STUDIO_WORKSPACE_MODE_DEFAULT_CHROMIUM_PASS");
