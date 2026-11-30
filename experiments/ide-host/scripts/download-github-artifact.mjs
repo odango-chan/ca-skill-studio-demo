@@ -71,11 +71,13 @@ async function downloadOnce() {
 }
 
 let lastError;
+let downloaded = false;
 for (let attempt = 1; attempt <= 3; attempt++) {
   try {
     const result = await downloadOnce();
     console.log("STUDIO_GITHUB_ARTIFACT_DOWNLOAD_PASS", JSON.stringify({ ...result, attempt }));
-    process.exit(0);
+    downloaded = true;
+    break;
   } catch (error) {
     lastError = error;
     rmSync(partialPath, { force: true });
@@ -83,4 +85,4 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     if (attempt < 3) await new Promise(resolvePromise => setTimeout(resolvePromise, attempt * 1500));
   }
 }
-throw lastError;
+if (!downloaded) throw lastError;
