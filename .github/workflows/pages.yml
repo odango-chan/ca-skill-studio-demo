@@ -183,6 +183,116 @@ jobs:
         with:
           path: main-source/dist
 
+  persistent-profile-upgrade:
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      npm_config_audit: "false"
+      npm_config_fund: "false"
+    steps:
+      - name: Checkout exact candidate test harness
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate-source
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Resolve the exact previously deployed Pages source
+        id: previous
+        env:
+          PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "${PAGE_URL%/}/build-info.json" -o "$RUNNER_TEMP/previous-pages-build-info.json"
+          node --input-type=module - "$RUNNER_TEMP/previous-pages-build-info.json" "$GITHUB_OUTPUT" <<'NODE'
+          import {readFileSync,appendFileSync} from "node:fs";
+          const info=JSON.parse(readFileSync(process.argv[2],"utf8"));
+          if(info.schemaVersion!==2||! /^[0-9a-f]{40}$/.test(info.sourceSha??"")||
+             info.workflowSha!==info.sourceSha||!info.workflowRunId)
+            throw new Error("Live Pages build-info.json has no exact deployed source identity: "+JSON.stringify(info));
+          appendFileSync(process.argv[3],"sha="+info.sourceSha+"\n");
+          console.log("STUDIO_PREVIOUS_DEPLOYED_PAGES_IDENTITY",JSON.stringify(info));
+          NODE
+      - name: Checkout exact previously deployed source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.previous.outputs.sha }}
+          path: previous-source
+      - name: Install candidate smoke dependencies
+        working-directory: candidate-source
+        run: npm ci --no-audit --no-fund
+      - name: Install previous-release Studio and browser LSP dependencies
+        working-directory: previous-source
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix experiments/ide-host/lsp-browser/client --omit=dev --no-audit --no-fund
+          npm ci --prefix experiments/ide-host/lsp-browser/server --no-audit --no-fund
+          node experiments/ide-host/scripts/build-ide-spike.mjs
+      - name: Checkout pinned CA Skill Compiler v2.0.2 source
+        uses: actions/checkout@v4
+        with:
+          repository: odango-chan/ca-skill-compiler
+          ref: e98a7b26acabfa2a5e1587974ab9be5742e70bf7
+          path: compiler-source
+          token: ${{ secrets.CA_SKILL_COMPILER_READ_TOKEN }}
+          persist-credentials: false
+      - name: Verify and build the previous release Compiler assets
+        working-directory: compiler-source
+        run: |
+          test "$(git rev-parse HEAD)" = "e98a7b26acabfa2a5e1587974ab9be5742e70bf7"
+          mkdir -p dist
+          GOWORK=off CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -o dist/skillc.wasm ./cmd/skillc-wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/wasm_exec.js
+          cp dist/skillc.wasm ../previous-source/experiments/ide-host/vscode/dist/skillc.wasm
+          cp dist/wasm_exec.js ../previous-source/experiments/ide-host/vscode/dist/wasm_exec.js
+      - name: Build the previously deployed Theia Pages artifact
+        working-directory: previous-source
+        run: |
+          node experiments/ide-host/scripts/prepare-theia-online.mjs
+          npm install --prefix experiments/ide-host/theia-online --no-audit --no-fund --ignore-scripts
+          node experiments/ide-host/scripts/link-fixed-workbench-core.mjs experiments/ide-host/theia-online
+          npm run build:fixed-workbench --prefix experiments/ide-host/theia-online
+          npm run download:plugins --prefix experiments/ide-host/theia-online
+          npm run build --prefix experiments/ide-host/theia-online
+          node experiments/ide-host/scripts/prepare-theia-static-preview.mjs
+          node experiments/ide-host/scripts/prepare-theia-brand.mjs experiments/ide-host/theia-online/lib/frontend
+          node experiments/ide-host/scripts/compose-pages-release.mjs --theia experiments/ide-host/theia-online/lib/frontend --output dist --site-root .
+          EXPECTED_SOURCE_SHA="${{ steps.previous.outputs.sha }}" node experiments/ide-host/scripts/write-pages-build-info.mjs --source . --output dist/build-info.json
+      - name: Download exact candidate Pages artifact from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: candidate-pages
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Run same-origin persistent-profile upgrade acceptance
+        working-directory: candidate-source
+        env:
+          THEIA_EXPECTED_PREVIOUS_SHA: ${{ steps.previous.outputs.sha }}
+          THEIA_EXPECTED_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          THEIA_UPGRADE_BASE_PATH: "/ca-skill-studio-demo"
+          THEIA_UPGRADE_PORT: "4173"
+        run: |
+          node experiments/ide-host/scripts/theia-persistent-profile-upgrade.mjs \
+            ../previous-source/dist ../candidate-pages "$RUNNER_TEMP/skill-studio-upgrade-profile-$GITHUB_RUN_ID"
+      - name: Upload isolated profile on acceptance failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-studio-persistent-profile-upgrade-debug
+          path: ${{ runner.temp }}/skill-studio-upgrade-profile-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 3
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
