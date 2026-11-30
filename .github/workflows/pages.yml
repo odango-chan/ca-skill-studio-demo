@@ -249,7 +249,9 @@ jobs:
         working-directory: candidate-source
         env:
           THEIA_EXPECTED_PREVIOUS_SHA: ${{ steps.previous.outputs.sha }}
+          THEIA_EXPECTED_PREVIOUS_RUN_ID: ${{ steps.previous.outputs.run_id }}
           THEIA_EXPECTED_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          THEIA_EXPECTED_CANDIDATE_RUN_ID: ${{ github.run_id }}
           THEIA_UPGRADE_BASE_PATH: "/ca-skill-studio-demo"
           THEIA_UPGRADE_PORT: "4173"
         run: |
