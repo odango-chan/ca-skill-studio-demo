@@ -30,7 +30,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: skill-studio-pages-${{ github.head_ref || github.ref }}
+  # v2 isolates this run from the orphaned pre-bounded artifact-download job.
+  group: skill-studio-pages-v2-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -225,7 +226,7 @@ jobs:
              info.workflowSha!==info.sourceSha||!/^\d+$/.test(String(info.workflowRunId??"")))
             throw new Error("Live Pages build-info.json has no exact deployed artifact identity: "+JSON.stringify(info));
           const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+info.workflowRunId+"/artifacts?per_page=100";
-          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"}});
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(30_000)});
           if(!response.ok)throw new Error("Cannot list deployed workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
           const payload=await response.json();
           const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(info.workflowRunId)&&a.workflow_run?.head_sha===info.sourceSha);
@@ -247,7 +248,7 @@ jobs:
           import {appendFileSync} from "node:fs";
           const runId=process.env.GITHUB_RUN_ID;
           const api=process.env.GITHUB_API_URL+"/repos/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+runId+"/artifacts?per_page=100";
-          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"}});
+          const response=await fetch(api,{headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+process.env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(30_000)});
           if(!response.ok)throw new Error("Cannot list candidate workflow artifacts: HTTP "+response.status+" "+(await response.text()).slice(0,1000));
           const payload=await response.json();
           const matches=(payload.artifacts??[]).filter(a=>a.name==="github-pages"&&!a.expired&&Number(a.workflow_run?.id)===Number(runId)&&a.workflow_run?.head_sha===process.env.CANDIDATE_SOURCE_SHA);
