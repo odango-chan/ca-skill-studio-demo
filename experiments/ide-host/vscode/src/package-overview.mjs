@@ -165,6 +165,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   const emitter = new vscode.EventEmitter();
   let observedRootSignature = null;
   let treeReads=0;
+  let skillsSectionReads=0;
   const treeReadsByKind={root:0,section:0,package:0,group:0,dependency:0,artifact:0,other:0};
   const fire = () => emitter.fire();
   const notifyPackagesChanged=list=>{
@@ -220,6 +221,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     onDidChangeTreeData:emitter.event,
     async getChildren(node) {
       treeReads++;
+      if(node?.kind==='section'&&node.section==='skills')skillsSectionReads++;
       const availability=getAvailability?.()??{state:"READY"};
       if(availability.state!=="READY"){
         packages=[];
@@ -410,7 +412,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     if(initialRevealPromise)return initialRevealPromise;
     if(!list.length)return false;
     if(typeof vscode.commands?.executeCommand!=='function'&&typeof treeView?.reveal!=='function')return false;
-    if(initialRevealStarted&&treeReads>0)return true;
+    if(initialRevealStarted&&skillsSectionReads>0)return true;
     initialRevealStarted=true;
     initialRevealPromise=(async()=>{
       try{
@@ -420,13 +422,13 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         // open for a later refresh if the view is still not attached.
         for(const delay of [0,250,750,1500]){
           if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-          if(treeReads>0){lastRevealSucceeded=true;return true;}
+          if(skillsSectionReads>0){lastRevealSucceeded=true;return true;}
           initialRevealAttempts++;
-          const before=treeReads;
+          const before=skillsSectionReads;
           const opened=await revealTreePackages(list);
           lastRevealTreeReads=treeReads;
-          lastRevealSucceeded=Boolean(opened)&&treeReads>before;
-          if(treeReads>before)return true;
+          lastRevealSucceeded=Boolean(opened)&&skillsSectionReads>before;
+          if(skillsSectionReads>before)return true;
         }
         initialRevealStarted=false;
         return false;
@@ -441,7 +443,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     return initialRevealPromise;
   }
   const visibilityChanged=treeView?.onDidChangeVisibility?.(event=>{
-    if(event?.visible&&packages.length&&treeReads===0)
+    if(event?.visible&&packages.length&&skillsSectionReads===0)
       void revealInitialPackages(packages);
   });
   if(visibilityChanged)context.subscriptions.push(visibilityChanged);
@@ -583,7 +585,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     vscode.commands.registerCommand('skillStudio.refreshPackages',async()=>{
       const result=await refresh();
       return {
-        state:inventoryState,message,treeReads,treeReadsByKind,
+        state:inventoryState,message,treeReads,treeReadsByKind,skillsSectionReads,
         treeViewAvailable:Boolean(treeView),
         treeViewRevealAvailable:typeof treeView?.reveal==='function',
         treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
@@ -632,7 +634,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         name:pkg.name,relativeRoot:pkg.relativeRoot,
         fileCount:pkg.fileCount,corePresent:pkg.corePresent
       })),
-      treeReads,treeReadsByKind:{...treeReadsByKind},
+      treeReads,treeReadsByKind:{...treeReadsByKind},skillsSectionReads,
       treeViewAvailable:Boolean(treeView),
       treeViewRevealAvailable:typeof treeView?.reveal==='function',
       treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
