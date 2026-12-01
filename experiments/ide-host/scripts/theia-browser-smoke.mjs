@@ -1587,6 +1587,16 @@ try{
      persistedEvidence.semantic?.registered!==true)
     throw Error("The persisted workspace lost Package, Workbench or semantic highlighting after reload: "+
       JSON.stringify(persistedEvidence).slice(0,3500));
+  if(requirePackageExplorerVisible)console.log(
+    "STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM "+JSON.stringify({
+      headerFound:persistedPackageExplorerUi.headerFound,
+      headerVisible:persistedPackageExplorerUi.headerVisible,
+      partHeight:persistedPackageExplorerUi.partHeight,
+      treeNodeCount:persistedPackageExplorerUi.treeNodeCount,
+      packageNodes:persistedPackageExplorerUi.packageNodes,
+      visiblePackageNames:persistedPackageExplorerUi.visiblePackageNames
+    })
+  );
   // Simulate a browser profile upgraded from the retired Example. The
   // fixture changes only the dedicated built-in Example root, never a user
   // workspace. The native Project menu must remain the recovery path.
