@@ -58,7 +58,7 @@ function host({folders=[uri("/project")],selectedRoot=()=>folders.length===1?fol
     window:{
       createTreeView:(id,options)=>{
         views.set(id,options.treeDataProvider);
-        return {reveal:async()=>true,dispose(){}};
+        return {reveal:async()=>{await options.treeDataProvider.getChildren();return true;},dispose(){}};
       }
     },
     commands:{

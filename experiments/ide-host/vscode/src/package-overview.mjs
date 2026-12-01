@@ -165,6 +165,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   const emitter = new vscode.EventEmitter();
   let observedRootSignature = null;
   let treeReads=0;
+  let skillsSectionReads=0;
   const treeReadsByKind={root:0,section:0,package:0,group:0,dependency:0,artifact:0,other:0};
   const fire = () => emitter.fire();
   const notifyPackagesChanged=list=>{
@@ -237,6 +238,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         node?.sourceSection==='artifacts'?'artifact':
         node?'other':'root';
       treeReadsByKind[readKind]=(treeReadsByKind[readKind]??0)+1;
+      if(node?.kind==='section'&&node.section==='skills')skillsSectionReads++;
       if(!node)return [skillsSection(),dependenciesSection(),artifactsSection()];
       if(node.kind==='section'){
         if(node.section==='skills')return skillsChildren();
@@ -352,26 +354,49 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   context.subscriptions.push(emitter,treeRegistration);
   let initialRevealStarted=false;
   let initialRevealPromise=null;
+  let initialRevealAttempts=0;
+  let lastRevealSucceeded=false;
+  let lastRevealTreeReads=0;
+  let explorerActivationAttempts=0;
+  let lastExplorerActivationSucceeded=false;
+  let lastExplorerActivationResults=[];
   async function revealTreePackages(list){
-    if(!treeView?.reveal||!list.length)return false;
-    // A restored Theia profile may remember the Package Explorer view itself
-    // as collapsed. Use Theia's per-view .open command: unlike
-    // workbench.view.explorer (which toggles the whole Explorer container),
-    // this idempotently opens this exact view without closing an already-open
-    // Explorer. Then reveal package rows and return focus to the Source editor.
-    for(const command of [
-      'skillStudio.packages.open',
-      'skillStudio.packages.focus'
-    ]){
-      try{
-        await vscode.commands.executeCommand(command);
-        break;
-      }catch{/* Native VS Code falls through to TreeView.reveal below. */}
+    if(!list.length)return false;
+    // Package Explorer is contributed inside Theia's built-in `explorer`
+    // container. Prefer Theia's native FileNavigator FOCUS command; the
+    // VS Code-compatible workbench.view.explorer alias is a fallback. Both
+    // are focus/open operations, never sidebar-visibility toggles.
+    if(treeView?.visible!==true){
+      lastExplorerActivationResults=[];
+      for(const command of [
+        'workbench.files.action.focusFilesExplorer',
+        'workbench.view.explorer'
+      ]){
+        explorerActivationAttempts++;
+        try{
+          await vscode.commands.executeCommand(command);
+          lastExplorerActivationSucceeded=true;
+          lastExplorerActivationResults.push({command,succeeded:true,error:null});
+          if(treeView?.visible===true)break;
+        }catch(error){
+          lastExplorerActivationResults.push({
+            command,succeeded:false,error:String(error?.message??error)
+          });
+        }
+      }
     }
-    // TreeView.reveal opens its view when it is not already visible. This
-    // preserves native VS Code behavior without using Theia's toggling
-    // workbench.view.explorer command as a fallback.
+    let viewOpened=false;
     try{
+      await vscode.commands.executeCommand('skillStudio.packages.open');
+      viewOpened=true;
+    }catch{
+      try{
+        await vscode.commands.executeCommand('skillStudio.packages.focus');
+        viewOpened=true;
+      }catch{/* TreeView.reveal remains the platform fallback. */}
+    }
+    try{
+      if(!treeView?.reveal)return viewOpened||lastExplorerActivationSucceeded;
       for(const pkg of list){
         await treeView.reveal(packageNode(pkg),{
           expand:1,focus:false,select:false
@@ -384,13 +409,32 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     }
   }
   async function revealInitialPackages(list){
-    if(initialRevealStarted)return initialRevealPromise??false;
-    if(!treeView?.reveal||!list.length)return false;
+    if(initialRevealPromise)return initialRevealPromise;
+    if(!list.length)return false;
+    if(typeof vscode.commands?.executeCommand!=='function'&&typeof treeView?.reveal!=='function')return false;
+    if(initialRevealStarted&&skillsSectionReads>0)return true;
     initialRevealStarted=true;
     initialRevealPromise=(async()=>{
-      try{return await revealTreePackages(list);}
-      catch(error){
+      try{
+        // Theia restores persisted view layout after extension activation. A
+        // first reveal can therefore resolve before the restored TreeWidget
+        // asks the provider for children. Retry briefly, and leave the gate
+        // open for a later refresh if the view is still not attached.
+        for(const delay of [0,250,750,1500]){
+          if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+          if(skillsSectionReads>0){lastRevealSucceeded=true;return true;}
+          initialRevealAttempts++;
+          const before=skillsSectionReads;
+          const opened=await revealTreePackages(list);
+          lastRevealTreeReads=treeReads;
+          lastRevealSucceeded=Boolean(opened)&&skillsSectionReads>before;
+          if(skillsSectionReads>before)return true;
+        }
         initialRevealStarted=false;
+        return false;
+      }catch(error){
+        initialRevealStarted=false;
+        lastRevealSucceeded=false;
         console.warn("SKILL Package Explorer initial reveal failed:",
           String(error?.message??error));
         return false;
@@ -398,6 +442,11 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     })();
     return initialRevealPromise;
   }
+  const visibilityChanged=treeView?.onDidChangeVisibility?.(event=>{
+    if(event?.visible&&packages.length&&skillsSectionReads===0)
+      void revealInitialPackages(packages);
+  });
+  if(visibilityChanged)context.subscriptions.push(visibilityChanged);
   async function refresh() {
     const ticket = ++generation;
     try {
@@ -536,7 +585,14 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     vscode.commands.registerCommand('skillStudio.refreshPackages',async()=>{
       const result=await refresh();
       return {
-        state:inventoryState,message,treeReads,treeReadsByKind,
+        state:inventoryState,message,treeReads,treeReadsByKind,skillsSectionReads,
+        treeViewAvailable:Boolean(treeView),
+        treeViewRevealAvailable:typeof treeView?.reveal==='function',
+        treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
+        initialRevealStarted,initialRevealPending:Boolean(initialRevealPromise),
+        initialRevealAttempts,lastRevealSucceeded,lastRevealTreeReads,
+        explorerActivationAttempts,lastExplorerActivationSucceeded,
+        lastExplorerActivationResults,
         packages:result.map(pkg=>({
           name:pkg.name,relativeRoot:pkg.relativeRoot,
           fileCount:pkg.fileCount,corePresent:pkg.corePresent,
@@ -578,7 +634,14 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         name:pkg.name,relativeRoot:pkg.relativeRoot,
         fileCount:pkg.fileCount,corePresent:pkg.corePresent
       })),
-      treeReads,treeReadsByKind:{...treeReadsByKind}
+      treeReads,treeReadsByKind:{...treeReadsByKind},skillsSectionReads,
+      treeViewAvailable:Boolean(treeView),
+      treeViewRevealAvailable:typeof treeView?.reveal==='function',
+      treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
+      initialRevealStarted,initialRevealPending:Boolean(initialRevealPromise),
+      initialRevealAttempts,lastRevealSucceeded,lastRevealTreeReads,
+      explorerActivationAttempts,lastExplorerActivationSucceeded,
+      lastExplorerActivationResults
     };
   }
   function getProcedureForDocument(document){

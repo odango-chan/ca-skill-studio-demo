@@ -1528,34 +1528,58 @@ try{
   for(let attempt=0;attempt<50;attempt++){
     persistedPackageExplorerUi=await evalJS(`(()=>{
       const expected=${JSON.stringify(expectedPackageNames)};
-      const nodes=[...document.querySelectorAll('.theia-TreeNode')];
+      // Scope the assertion to Package Explorer itself. A global TreeNode
+      // query can falsely match the built-in filesystem Explorer.
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+        .find(node=>(node.innerText??node.textContent??'').trim().toLowerCase()==='package explorer'&&
+          node.getBoundingClientRect().width>0&&node.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const partRect=part?.getBoundingClientRect();
+      const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
       const packageNodes=expected.map(name=>{
         const matches=nodes.filter(node=>{
-          const text=(node.innerText??node.textContent??'').trim();
-          return text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
+          // Theia renders the stable TreeItem.id on the caption segment;
+          // row text is not consistently exposed through innerText.
+          const toggleId=node.querySelector('[data-node-id]')?.getAttribute('data-node-id')??'';
+          const caption=node.querySelector('.theia-TreeNodeSegmentGrow');
+          const rowId=toggleId||caption?.id||'';
+          const text=(caption?.innerText??caption?.textContent??'').trim();
+          return (rowId.includes('package:')&&rowId.endsWith('/'+name))||
+            text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
         });
-        return {name,visible:matches.some(node=>node.getClientRects().length>0),
-          matches:matches.length};
+        return {name,visible:matches.some(node=>{
+          const r=node.getBoundingClientRect();
+          return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+            r.right>0&&r.bottom>0;
+        }),matches:matches.length};
       });
-      const header=[...document.querySelectorAll('.theia-view-container-part-header,.theia-header')]
-        .find(node=>(node.innerText??node.textContent??'').trim()==='Package Explorer');
+      const treeNodeDetails=nodes.map(node=>{
+        const caption=node.querySelector('.theia-TreeNodeSegmentGrow');
+        const toggle=node.querySelector('[data-node-id]');
+        return {
+          captionId:caption?.id??null,
+          toggleId:toggle?.getAttribute('data-node-id')??null,
+          text:(caption?.innerText??caption?.textContent??'').trim(),
+          ariaLabel:caption?.getAttribute('aria-label')??node.getAttribute('aria-label')??null
+        };
+      });
       const headerRect=header?.getBoundingClientRect();
       return {headerFound:!!header,
         headerVisible:!!headerRect&&headerRect.width>0&&headerRect.height>0,
-        treeNodeCount:nodes.length,
-        packageNodes,
+        partHeight:partRect?.height??null,treeNodeCount:nodes.length,
+        packageNodes,treeNodeDetails,
         visiblePackageNames:packageNodes.filter(item=>item.visible).map(item=>item.name)};
     })()`);
-    if(persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
+    if(persistedPackageExplorerUi?.headerFound&&
+       persistedPackageExplorerUi?.headerVisible&&
+       persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
     await sleep(100);
   }
-  if(requirePackageExplorerVisible&&persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
-    throw Error("Package Explorer did not render all three Skills after same-profile reload: "+
+  if(requirePackageExplorerVisible&&(!persistedPackageExplorerUi?.headerFound||
+      !persistedPackageExplorerUi?.headerVisible||
+      persistedPackageExplorerUi?.visiblePackageNames?.length!==3))
+    throw Error('Package Explorer view did not restore with all three visible Skills after same-profile reload: '+
       JSON.stringify(persistedPackageExplorerUi));
-  console.log(requirePackageExplorerVisible
-    ?"STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM"
-    :"STUDIO_PERSISTED_PACKAGE_EXPLORER_PROBE_CHROMIUM",
-    JSON.stringify(persistedPackageExplorerUi));
   if(persistedEvidence.inventory?.state!=="ready"||
      persistedEvidence.inventory?.packages?.length!==3||
      persistedEvidence.activation?.failures?.length||
@@ -1563,6 +1587,16 @@ try{
      persistedEvidence.semantic?.registered!==true)
     throw Error("The persisted workspace lost Package, Workbench or semantic highlighting after reload: "+
       JSON.stringify(persistedEvidence).slice(0,3500));
+  if(requirePackageExplorerVisible)console.log(
+    "STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM "+JSON.stringify({
+      headerFound:persistedPackageExplorerUi.headerFound,
+      headerVisible:persistedPackageExplorerUi.headerVisible,
+      partHeight:persistedPackageExplorerUi.partHeight,
+      treeNodeCount:persistedPackageExplorerUi.treeNodeCount,
+      packageNodes:persistedPackageExplorerUi.packageNodes,
+      visiblePackageNames:persistedPackageExplorerUi.visiblePackageNames
+    })
+  );
   // Simulate a browser profile upgraded from the retired Example. The
   // fixture changes only the dedicated built-in Example root, never a user
   // workspace. The native Project menu must remain the recovery path.

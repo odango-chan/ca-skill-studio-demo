@@ -193,7 +193,7 @@ test('restored Workspace startup opens the exact Package Explorer view and revea
       registered++;
       assert.equal(id,'skillStudio.packages');
       assert.ok(treeDataProvider);
-      return {async reveal(item,options){revealed.push({label:item.label,options});events.push('reveal:'+item.label);},dispose(){}};
+      return {async reveal(item,options){revealed.push({label:item.label,options});events.push('reveal:'+item.label);await treeDataProvider.getChildren({kind:'section',section:'skills'});},dispose(){}};
     }},
     commands:{
       registerCommand(id,fn){commands.set(id,fn);return noop();},
@@ -209,7 +209,9 @@ test('restored Workspace startup opens the exact Package Explorer view and revea
   ]);
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
-  assert.deepEqual(events.slice(0,5),[
+  assert.deepEqual(events.slice(0,7),[
+    'workbench.files.action.focusFilesExplorer',
+    'workbench.view.explorer',
     'skillStudio.packages.open',
     'reveal:establish-pdu-session',
     'reveal:establish-pdu-session-mas',
@@ -222,6 +224,100 @@ test('restored Workspace startup opens the exact Package Explorer view and revea
     'explicit Example import can still reveal every Package after startup');
 });
 
+
+test('restored Package Explorer activates the Explorer container before retrying a hidden view',async()=>{
+  let explorerAttempts=0,revealCalls=0;
+  class Emitter{constructor(){this.listeners=new Set();this.event=listener=>{
+    this.listeners.add(listener);return {dispose:()=>this.listeners.delete(listener)};
+  };}fire(value){for(const listener of this.listeners)listener(value);}dispose(){this.listeners.clear();}}
+  class Item{constructor(label,state){this.label=label;this.collapsibleState=state;}}
+  class RelativePattern{constructor(base,pattern){this.baseUri=base;this.pattern=pattern;}}
+  const noop=()=>({dispose(){}});
+  const vscode={
+    EventEmitter:Emitter,TreeItem:Item,RelativePattern,
+    TreeItemCollapsibleState:{Collapsed:1,None:0},
+    workspace:{
+      workspaceFolders:[{uri:uri('/workspace/skills'),name:'skills'}],textDocuments:[],
+      async findFiles(){return files;},asRelativePath:value=>value.path,
+      onDidChangeWorkspaceFolders:noop
+    },
+    window:{createTreeView(id,{treeDataProvider}){
+      assert.equal(id,'skillStudio.packages');
+      return {
+        visible:false,
+        async reveal(){
+          revealCalls++;
+          // First activation races Theia's persisted layout restore; opening
+          // the parent Explorer container on a later retry attaches the TreeWidget.
+          if(explorerAttempts>=1){
+            // Root and Dependencies reads are not proof that Skills children
+            // have been loaded; the retry gate must wait for the Skills section.
+            await treeDataProvider.getChildren();
+            await treeDataProvider.getChildren({kind:'section',section:'dependencies'});
+          }
+          if(explorerAttempts>=2)
+            await treeDataProvider.getChildren({kind:'section',section:'skills'});
+        },
+        dispose(){}
+      };
+    }},
+    commands:{
+      registerCommand(id,fn){commands.set(id,fn);return noop();},
+      async executeCommand(id){if(id==='workbench.files.action.focusFilesExplorer')explorerAttempts++;}
+    }
+  };
+  const commands=new Map(),context={subscriptions:[]};
+  const view=registerPackageOverview(vscode,context);
+  await view.refresh();
+  const diagnostics=view.getDiagnostics();
+  assert.ok(explorerAttempts>=2,'a hidden restored view must reactivate its parent Explorer container on retry');
+  assert.ok(revealCalls>=6,'the restored TreeView must receive a second reveal attempt');
+  assert.ok(diagnostics.treeReads>0,'the restored TreeDataProvider must be queried');
+  assert.ok(diagnostics.skillsSectionReads>0,'root/dependency reads must not satisfy the Skills restore gate');
+  assert.ok(diagnostics.initialRevealAttempts>=2);
+  assert.equal(diagnostics.lastRevealSucceeded,true);
+});
+
+test('Explorer container activation still exposes the provider when no TreeView reveal handle is available',async()=>{
+  const commands=new Map(),executedCommands=[];
+  let providerReads=0;
+  const noop=()=>({dispose(){}});
+  const vscode={
+    Uri:{joinPath:(base,...parts)=>uri(base.path+'/'+parts.join('/'))},
+    EventEmitter:class{constructor(){this.event=()=>{};}fire(){}dispose(){}},
+    TreeItem:class{constructor(label,state){this.label=label;this.collapsibleState=state;}},
+    RelativePattern:class{constructor(base,pattern){this.baseUri=base;this.pattern=pattern;}},
+    TreeItemCollapsibleState:{Collapsed:1,None:0},
+    workspace:{
+      workspaceFolders:[{uri:uri('/workspace/skills'),name:'skills'}],textDocuments:[],
+      async findFiles(){return files;},asRelativePath:value=>value.path,
+      onDidChangeWorkspaceFolders:noop
+    },
+    window:{
+      createTreeView(){return undefined;},
+      registerTreeDataProvider(id,provider){assert.equal(id,'skillStudio.packages');this.provider=provider;return noop();}
+    },
+    commands:{
+      registerCommand(id,fn){commands.set(id,fn);return noop();},
+      async executeCommand(id){
+        executedCommands.push(id);
+        if(id==='workbench.files.action.focusFilesExplorer'){await vscode.window.provider.getChildren({kind:'section',section:'skills'});providerReads++;}
+      }
+    }
+  };
+  const context={subscriptions:[]};
+  const view=registerPackageOverview(vscode,context);
+  await view.refresh();
+  const diagnostics=view.getDiagnostics();
+  assert.equal(diagnostics.treeViewAvailable,false);
+  assert.equal(diagnostics.treeViewRevealAvailable,false);
+  assert.ok(providerReads>0,'Explorer container activation must expose the registered provider');
+  assert.ok(executedCommands.includes('workbench.files.action.focusFilesExplorer'));
+  assert.ok(executedCommands.includes('workbench.view.explorer'));
+  assert.ok(executedCommands.includes('skillStudio.packages.open'));
+  assert.ok(diagnostics.treeReads>0);
+  assert.ok(diagnostics.skillsSectionReads>0);
+});
 test('C4 registers Package Explorer and renders Skills under the unified tree',async()=>{
   const treeProviders=new Map(),commands=new Map();
   let scans=0,openedDocument=null,closedDocument=null;
