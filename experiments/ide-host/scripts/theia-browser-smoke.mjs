@@ -20,6 +20,7 @@ const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
 const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
 const requirePackageExplorerVisible=process.env.THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE==="1";
 const expectNativeAiSidebar=process.env.THEIA_EXPECT_NATIVE_AI_SIDEBAR!=="0";
+const expectNoAiChatLauncher=process.env.THEIA_EXPECT_NO_AI_CHAT_LAUNCHER!=="0";
 const skipBackendOnlyAiAuthoringAcceptance=
   process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
 const requireEditor=Boolean(externalUrl)||requireWebview;
@@ -887,9 +888,11 @@ try{
       duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),
       groups:window.__skillStudioFixedEditorLayout?.().tabBarCount
     }))()`);
-    if(studioNavigation.modeSwitch || studioNavigation.duplicateLauncher || studioNavigation.groups!==1)
-      throw Error("Skill Studio must keep one native Source workspace and use the native sidebar Chat without a duplicate top launcher or mode switch: "+JSON.stringify(studioNavigation));
-    console.log("STUDIO_SINGLE_WORKSPACE_NATIVE_CHAT_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS",JSON.stringify(studioNavigation));
+    if(studioNavigation.modeSwitch || (expectNoAiChatLauncher && studioNavigation.duplicateLauncher) || studioNavigation.groups!==1)
+      throw Error("Skill Studio must keep one native Source workspace and use native sidebar Chat; candidate builds must not have a duplicate top launcher: "+JSON.stringify(studioNavigation));
+    console.log("STUDIO_SINGLE_WORKSPACE_AI_SIDEBAR_CHROMIUM_PASS",JSON.stringify(studioNavigation));
+    if(expectNoAiChatLauncher)console.log("STUDIO_SINGLE_WORKSPACE_NATIVE_CHAT_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS",JSON.stringify(studioNavigation));
+    else console.log("STUDIO_SINGLE_WORKSPACE_PREVIOUS_LAUNCHER_BASELINE_CHROMIUM_PASS",JSON.stringify(studioNavigation));
   }
   const afterImport=await evalJS(`(async()=>{
     const names=[];let opfsError=null;
@@ -2690,9 +2693,13 @@ try{
       if(!find()?.isVisible)await commands.executeCommand('aiChat:toggle');
       return {visible:find()?.isVisible===true,groups:window.__skillStudioFixedEditorLayout().tabBarCount,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),duplicateLauncherButtons:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length};
     })()`);
-    if(nativeSidebar?.visible!==true||nativeSidebar.groups!==1||nativeSidebar.duplicateLauncher||nativeSidebar.duplicateLauncherButtons!==0)
-      throw Error("Theia native AI Chat did not open in the existing right sidebar: "+JSON.stringify(nativeSidebar));
-    console.log("STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS");
+    const expectedLauncherPresent=!expectNoAiChatLauncher;
+    if(nativeSidebar?.visible!==true||nativeSidebar.groups!==1||
+       nativeSidebar.duplicateLauncher!==expectedLauncherPresent||
+       nativeSidebar.duplicateLauncherButtons!==(expectedLauncherPresent?1:0))
+      throw Error("Theia native AI Chat sidebar did not match the artifact-specific launcher expectation: "+JSON.stringify({...nativeSidebar,expectedLauncherPresent}));
+    console.log("STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_CHROMIUM_PASS");
+    if(expectNoAiChatLauncher)console.log("STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS");
     if(!externalUrl){
       // In the static build, the safety notice must remain visible at both
       // widths without covering any part of the real native Chat sidebar.
@@ -2706,11 +2713,11 @@ try{
           const overlaps=warning.left<sidebar.right&&warning.right>sidebar.left&&
             warning.top<sidebar.bottom&&warning.bottom>sidebar.top;
           resolve({visible:warning.width>0&&warning.height>0&&getComputedStyle(note).visibility==='visible',
-            docked:note.closest('#skill-studio-preview-notice')!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),overlaps,
+            docked:note.closest(expectNoAiChatLauncher?'#skill-studio-preview-notice':'#skill-studio-ai-chat-launcher')!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),expectedLauncherPresent:!expectNoAiChatLauncher,overlaps,
             sidebarVisible:sidebar.width>0&&sidebar.height>0});
         })))`);
-        if(!noteLayout?.visible||!noteLayout.docked||noteLayout.duplicateLauncher||noteLayout.overlaps||!noteLayout.sidebarVisible)
-          throw Error("Static safety notice overlapped or disappeared next to native AI Chat at "+width+"px: "+
+        if(!noteLayout?.visible||!noteLayout.docked||noteLayout.duplicateLauncher!==noteLayout.expectedLauncherPresent||noteLayout.overlaps||!noteLayout.sidebarVisible)
+          throw Error("Static safety notice or launcher state did not match the artifact-specific expectation at "+width+"px: "+
             JSON.stringify(noteLayout));
       }
       console.log("STUDIO_NATIVE_CHAT_WARNING_NO_OVERLAP_CHROMIUM_PASS");
