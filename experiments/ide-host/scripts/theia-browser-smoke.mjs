@@ -1540,11 +1540,12 @@ try{
         const matches=nodes.filter(node=>{
           // Theia renders the stable TreeItem.id on the caption segment;
           // row text is not consistently exposed through innerText.
-          const segment=node.querySelector('.theia-TreeNodeSegment');
-          const rowId=segment?.id??node.querySelector('[data-node-id]')?.getAttribute('data-node-id')??'';
-          const text=(segment?.innerText??segment?.textContent??node.innerText??node.textContent??'').trim();
-          return rowId.endsWith('/'+name)||text===name||
-            text.startsWith(name+'\\n')||text.startsWith(name+' ·');
+          const toggleId=node.querySelector('[data-node-id]')?.getAttribute('data-node-id')??'';
+          const caption=node.querySelector('.theia-TreeNodeSegmentGrow');
+          const rowId=toggleId||caption?.id||'';
+          const text=(caption?.innerText??caption?.textContent??'').trim();
+          return (rowId.includes('package:')&&rowId.endsWith('/'+name))||
+            text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
         });
         return {name,visible:matches.some(node=>{
           const r=node.getBoundingClientRect();
@@ -1553,13 +1554,13 @@ try{
         }),matches:matches.length};
       });
       const treeNodeDetails=nodes.map(node=>{
-        const segment=node.querySelector('.theia-TreeNodeSegment');
+        const caption=node.querySelector('.theia-TreeNodeSegmentGrow');
         const toggle=node.querySelector('[data-node-id]');
         return {
-          segmentId:segment?.id??null,
+          captionId:caption?.id??null,
           toggleId:toggle?.getAttribute('data-node-id')??null,
-          text:(segment?.innerText??segment?.textContent??node.innerText??node.textContent??'').trim(),
-          ariaLabel:segment?.getAttribute('aria-label')??node.getAttribute('aria-label')??null
+          text:(caption?.innerText??caption?.textContent??'').trim(),
+          ariaLabel:caption?.getAttribute('aria-label')??node.getAttribute('aria-label')??null
         };
       });
       const headerRect=header?.getBoundingClientRect();
