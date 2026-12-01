@@ -40,7 +40,7 @@ Canonical prose 用 `Draft / Proposed / Accepted / Deprecated`。WORK 的 Design
 
 ## Current baseline and historical proposals · 2026-11-26
 
-- Current Theia / fixed Source + Preview / CA-SL v1alpha5 / Compiler v2.0.2 / OpenAMSM Scheme C Example / AI Change Review + native Chat truth is recorded in [WORK](WORK.md) and [TRACEABILITY](TRACEABILITY.md). Last verified Pages deployment is still `c168d80`; verify the post-#304 merge deployment before claiming `f38054f` live.
+- Current Theia / fixed Source + Preview / CA-SL v1alpha5 / Compiler v2.0.2 / OpenAMSM Scheme C Example / AI Change Review + native Chat truth is recorded in [WORK](WORK.md) and [TRACEABILITY](TRACEABILITY.md). Last verified Pages deployment is `f38054f` via run [#46598317765](https://github.com/odango-chan/ca-skill-studio-demo/actions/runs/46598317765); post-#306 deployment identity for current main `fe562892` is not yet verified.
 - Current dependency acquisition, `skillc.lock/v0.1`, immutable snapshots, `mas` / `ca-context` / `ca-client` and the Compiler v2.1.0 formal Interface Package boundary are specified only in [Dependency Architecture](architecture/dependency-and-interface-package.md).
 - `plugin-managed-configuration-v0.1.md`, `skill-project-layout.md`, the standalone `authoring-workbench.md` UI snapshot and `source-editor-workstream.md` are historical records where superseded. Do not treat them as current implementation instructions.
 - AI Authoring current F1–F4 state is at the top of `design/ai-procedure-authoring.md`; later implementation-plan text is historical. AI Change Review is the proposal-review surface and native AI Chat is a Theia sidebar view. The current Source Editor is host-native Theia, not the earlier standalone Monaco workstream.
@@ -62,5 +62,5 @@ Canonical prose 用 `Draft / Proposed / Accepted / Deprecated`。WORK 的 Design
 
 ## Revision record
 
-- **2026-12-01 — Refreshed documentation baseline to main `fe56289`.** Sections: current baseline and historical proposals. Reason: keep the governance map aligned with the current deployed product and AI Change Review / native Chat surfaces. Author: ChatGPT (GPT-6.2).
+- **2026-12-01 — Refreshed documentation baseline to main `fe56289`.** Sections: current baseline and historical proposals. Reason: keep the governance map aligned with current main, the last verified Pages deployment (`f38054f`) and AI Change Review / native Chat surfaces after #306. Author: ChatGPT (GPT-6.2).
 - **2026-11-26 — Completed WORK history separation.** Sections: canonical path map and Current work / Issue / history. Reason: document the completed separation between current status and historical evidence under #285. Author: ChatGPT (GPT-6.2).
