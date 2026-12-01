@@ -2688,11 +2688,11 @@ try{
       const commands=c.get(commandKey),shell=c.get(shellKey);
       const find=()=>shell.getWidgets('right').find(item=>item.id==='chat-view-widget');
       if(!find()?.isVisible)await commands.executeCommand('aiChat:toggle');
-      return {visible:find()?.isVisible===true,groups:window.__skillStudioFixedEditorLayout().tabBarCount};
+      return {visible:find()?.isVisible===true,groups:window.__skillStudioFixedEditorLayout().tabBarCount,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),duplicateLauncherButtons:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length};
     })()`);
-    if(nativeSidebar?.visible!==true||nativeSidebar.groups!==1)
+    if(nativeSidebar?.visible!==true||nativeSidebar.groups!==1||nativeSidebar.duplicateLauncher||nativeSidebar.duplicateLauncherButtons!==0)
       throw Error("Theia native AI Chat did not open in the existing right sidebar: "+JSON.stringify(nativeSidebar));
-    console.log("STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_CHROMIUM_PASS");
+    console.log("STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS");
     if(!externalUrl){
       // In the static build, the safety notice must remain visible at both
       // widths without covering any part of the real native Chat sidebar.
@@ -2706,10 +2706,10 @@ try{
           const overlaps=warning.left<sidebar.right&&warning.right>sidebar.left&&
             warning.top<sidebar.bottom&&warning.bottom>sidebar.top;
           resolve({visible:warning.width>0&&warning.height>0&&getComputedStyle(note).visibility==='visible',
-            docked:note.closest('#skill-studio-ai-chat-launcher')!==null,overlaps,
+            docked:note.closest('#skill-studio-preview-notice')!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),overlaps,
             sidebarVisible:sidebar.width>0&&sidebar.height>0});
         })))`);
-        if(!noteLayout?.visible||!noteLayout.docked||noteLayout.overlaps||!noteLayout.sidebarVisible)
+        if(!noteLayout?.visible||!noteLayout.docked||noteLayout.duplicateLauncher||noteLayout.overlaps||!noteLayout.sidebarVisible)
           throw Error("Static safety notice overlapped or disappeared next to native AI Chat at "+width+"px: "+
             JSON.stringify(noteLayout));
       }
