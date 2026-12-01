@@ -270,7 +270,7 @@ test('restored Package Explorer retries reveal when Theia restores the view afte
 });
 
 test('per-view open and focus commands run when no TreeView reveal handle is available',async()=>{
-  const commands=new Map();
+  const commands=new Map(),executedCommands=[];
   let providerReads=0;
   const noop=()=>({dispose(){}});
   const vscode={
@@ -291,6 +291,7 @@ test('per-view open and focus commands run when no TreeView reveal handle is ava
     commands:{
       registerCommand(id,fn){commands.set(id,fn);return noop();},
       async executeCommand(id){
+        executedCommands.push(id);
         if(id==='skillStudio.packages.open'){await vscode.window.provider.getChildren();providerReads++;}
       }
     }
@@ -302,6 +303,8 @@ test('per-view open and focus commands run when no TreeView reveal handle is ava
   assert.equal(diagnostics.treeViewAvailable,false);
   assert.equal(diagnostics.treeViewRevealAvailable,false);
   assert.ok(providerReads>0,'per-view open must still activate the registered provider');
+  assert.ok(executedCommands.includes('skillStudio.packages.open'));
+  assert.ok(executedCommands.includes('skillStudio.packages.focus'));
   assert.ok(diagnostics.treeReads>0);
 });
 test('C4 registers Package Explorer and renders Skills under the unified tree',async()=>{
