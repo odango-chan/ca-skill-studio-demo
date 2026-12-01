@@ -1075,18 +1075,23 @@ try{
     }
     return result;
   };
+  const isRenderedDefaultGraphFrame=item=>
+    item.view?.procedureRoot&&
+    item.view.procedureValue==="establish-pdu-session-mas"&&
+    item.view.graphNodes>0;
   let webviewFrames=await readWebviewFrames();
-  let defaultGraphFrame=webviewFrames.find(item=>
-    item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  // The Preview Webview can expose its document root before React Flow has
+  // mounted the graph. Keep polling until actual graph nodes are present;
+  // stopping at procedureRoot alone creates a timing race on profile restore.
+  let defaultGraphFrame=webviewFrames.find(isRenderedDefaultGraphFrame);
   for(let attempt=0;requireEditor&&!defaultGraphFrame&&attempt<120;attempt++){
     await sleep(200);
     webviewFrames=await readWebviewFrames();
-    defaultGraphFrame=webviewFrames.find(item=>
-      item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+    defaultGraphFrame=webviewFrames.find(isRenderedDefaultGraphFrame);
   }
   const defaultWebviewView=defaultGraphFrame?.view??null;
-  if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0)))
-    throw Error("The default CA-SL Procedure did not render after waiting for its Preview Webview: "+
+  if(requireEditor&&!defaultGraphFrame)
+    throw Error("The default CA-SL Procedure did not render graph nodes after waiting for its Preview Webview: "+
       JSON.stringify({webviewFrames:webviewFrames.map(item=>({
         url:item.frame.url,error:item.error,view:item.view
       }))}));
