@@ -209,7 +209,8 @@ test('restored Workspace startup opens the exact Package Explorer view and revea
   ]);
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
-  assert.deepEqual(events.slice(0,6),[
+  assert.deepEqual(events.slice(0,7),[
+    'workbench.files.action.focusFilesExplorer',
     'workbench.view.explorer',
     'skillStudio.packages.open',
     'reveal:establish-pdu-session',
@@ -255,7 +256,7 @@ test('restored Package Explorer activates the Explorer container before retrying
     }},
     commands:{
       registerCommand(id,fn){commands.set(id,fn);return noop();},
-      async executeCommand(id){if(id==='workbench.view.explorer')explorerAttempts++;}
+      async executeCommand(id){if(id==='workbench.files.action.focusFilesExplorer')explorerAttempts++;}
     }
   };
   const commands=new Map(),context={subscriptions:[]};
@@ -292,7 +293,7 @@ test('Explorer container activation still exposes the provider when no TreeView 
       registerCommand(id,fn){commands.set(id,fn);return noop();},
       async executeCommand(id){
         executedCommands.push(id);
-        if(id==='workbench.view.explorer'){await vscode.window.provider.getChildren();providerReads++;}
+        if(id==='workbench.files.action.focusFilesExplorer'){await vscode.window.provider.getChildren();providerReads++;}
       }
     }
   };
@@ -303,6 +304,7 @@ test('Explorer container activation still exposes the provider when no TreeView 
   assert.equal(diagnostics.treeViewAvailable,false);
   assert.equal(diagnostics.treeViewRevealAvailable,false);
   assert.ok(providerReads>0,'Explorer container activation must expose the registered provider');
+  assert.ok(executedCommands.includes('workbench.files.action.focusFilesExplorer'));
   assert.ok(executedCommands.includes('workbench.view.explorer'));
   assert.ok(executedCommands.includes('skillStudio.packages.open'));
   assert.ok(diagnostics.treeReads>0);
