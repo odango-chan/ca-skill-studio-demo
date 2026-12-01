@@ -126,7 +126,8 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     THEIA_EXPECT_RESTORED_PROFILE:expectRestored?"1":"0",
     THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE:expectRestored?"1":"0",
     THEIA_EXPECT_NATIVE_AI_SIDEBAR:expectRestored?"1":"0",
-    THEIA_EXPECT_NO_AI_CHAT_LAUNCHER:expectRestored?"1":"0",
+    // Both the deployed baseline and its successor use the native sidebar.
+    THEIA_EXPECT_NO_AI_CHAT_LAUNCHER:"1",
     THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE:"1",
     THEIA_CLEAN_CHROME_PROFILE:"0",
     THEIA_REQUIRE_WEBVIEW:"1",
@@ -150,6 +151,7 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     "STUDIO_PERSISTENT_PROFILE_UPGRADE_RESTORED "
   ];
   const requiredMarkers=[
+    "STUDIO_NATIVE_SKILL_CHAT_SIDEBAR_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS",
     "STUDIO_WELCOME_REOPEN_CHROMIUM",
     "STUDIO_PERSISTED_WORKSPACE_RELOAD_PASS",
     "STUDIO_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE_SKIPPED_STATIC_PAGES",
