@@ -357,19 +357,31 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   let lastRevealTreeReads=0;
   let explorerActivationAttempts=0;
   let lastExplorerActivationSucceeded=false;
+  let lastExplorerActivationResults=[];
   async function revealTreePackages(list){
     if(!list.length)return false;
     // Package Explorer is contributed inside Theia's built-in `explorer`
-    // container. A persisted profile can restore the view widget without
-    // activating that parent container, so activate Explorer first. In Theia
-    // `workbench.view.explorer` is the idempotent FileNavigator FOCUS command,
-    // not the sidebar-visibility toggle.
+    // container. Prefer Theia's native FileNavigator FOCUS command; the
+    // VS Code-compatible workbench.view.explorer alias is a fallback. Both
+    // are focus/open operations, never sidebar-visibility toggles.
     if(treeView?.visible!==true){
-      explorerActivationAttempts++;
-      try{
-        await vscode.commands.executeCommand('workbench.view.explorer');
-        lastExplorerActivationSucceeded=true;
-      }catch{lastExplorerActivationSucceeded=false;}
+      lastExplorerActivationResults=[];
+      for(const command of [
+        'workbench.files.action.focusFilesExplorer',
+        'workbench.view.explorer'
+      ]){
+        explorerActivationAttempts++;
+        try{
+          await vscode.commands.executeCommand(command);
+          lastExplorerActivationSucceeded=true;
+          lastExplorerActivationResults.push({command,succeeded:true,error:null});
+          if(treeView?.visible===true)break;
+        }catch(error){
+          lastExplorerActivationResults.push({
+            command,succeeded:false,error:String(error?.message??error)
+          });
+        }
+      }
     }
     let viewOpened=false;
     try{
@@ -577,7 +589,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
         initialRevealStarted,initialRevealPending:Boolean(initialRevealPromise),
         initialRevealAttempts,lastRevealSucceeded,lastRevealTreeReads,
-        explorerActivationAttempts,lastExplorerActivationSucceeded,
+        explorerActivationAttempts,lastExplorerActivationSucceeded,\n        lastExplorerActivationResults,
         packages:result.map(pkg=>({
           name:pkg.name,relativeRoot:pkg.relativeRoot,
           fileCount:pkg.fileCount,corePresent:pkg.corePresent,
@@ -625,7 +637,8 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
       treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
       initialRevealStarted,initialRevealPending:Boolean(initialRevealPromise),
       initialRevealAttempts,lastRevealSucceeded,lastRevealTreeReads,
-      explorerActivationAttempts,lastExplorerActivationSucceeded
+      explorerActivationAttempts,lastExplorerActivationSucceeded,
+      lastExplorerActivationResults
     };
   }
   function getProcedureForDocument(document){
