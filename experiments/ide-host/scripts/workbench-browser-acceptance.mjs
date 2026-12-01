@@ -139,7 +139,24 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   // entire container and can close it when a restored profile already has it
   // open. The generated per-view .open command is idempotent.
   await invoke('skillStudio.packages.open');
+  const packageOpenCommandResult=await evalJS('window.__skillStudioLastCommandResult??null');
   await invoke('skillStudio.refreshPackages');
+  const packageRefreshCommandResult=await evalJS('window.__skillStudioLastCommandResult??null');
+  await invoke('skillStudio.showActivationDiagnostics');
+  const activationDiagnostics=await evalJS('window.__skillStudioLastCommandResult??null');
+  console.log('STUDIO_PACKAGE_EXPLORER_COMMAND_DIAGNOSTICS_CHROMIUM',JSON.stringify({
+    openCommandResult:packageOpenCommandResult,
+    refreshCommandResult:packageRefreshCommandResult,
+    activation:activationDiagnostics?{
+      buildId:activationDiagnostics.buildId,
+      workspaceName:activationDiagnostics.workspaceName,
+      workspaceFolders:activationDiagnostics.workspaceFolders,
+      components:activationDiagnostics.components,
+      failures:activationDiagnostics.failures,
+      packageInventory:activationDiagnostics.packageInventory,
+      exampleReplacement:activationDiagnostics.exampleReplacement
+    }:null
+  }));
   let packageExplorerReveal=null;
   for(let attempt=0;attempt<50;attempt++){
     packageExplorerReveal=await evalJS(`(()=>{

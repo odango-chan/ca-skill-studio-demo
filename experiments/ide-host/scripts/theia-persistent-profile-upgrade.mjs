@@ -126,6 +126,7 @@ const runSmoke=async(label,info,{expectRestored=false}={})=>{
     THEIA_EXPECT_RESTORED_PROFILE:expectRestored?"1":"0",
     THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE:expectRestored?"1":"0",
     THEIA_EXPECT_NATIVE_AI_SIDEBAR:expectRestored?"1":"0",
+    THEIA_EXPECT_NO_AI_CHAT_LAUNCHER:expectRestored?"1":"0",
     THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE:"1",
     THEIA_CLEAN_CHROME_PROFILE:"0",
     THEIA_REQUIRE_WEBVIEW:"1",

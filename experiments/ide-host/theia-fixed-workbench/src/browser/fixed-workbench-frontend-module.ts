@@ -84,22 +84,19 @@ function createStudioChatAgent(commands: CommandRegistry): ChatAgent {
     };
 }
 
-function addAiChatLauncher(app: FrontendApplication, commands: CommandRegistry) {
+function addPreviewNotice(app: FrontendApplication) {
+    const previewNotice = document.getElementById('skill-studio-preview-warning');
+    if (!previewNotice) return undefined;
     const control = new Widget({ node: document.createElement('div') });
+    // Preserve the persisted Theia shell widget identity across profile upgrades.
+    // The widget now carries only the Preview notice; it no longer exposes Chat.
     control.id = 'skill-studio-ai-chat-launcher';
-    control.node.setAttribute('aria-label', 'Skill Studio AI Chat');
+    control.node.setAttribute('aria-label', 'Skill Studio Preview Notice');
     Object.assign(control.node.style, {
-        display: 'flex', gap: '4px', alignItems: 'center', padding: '3px 8px',
+        display: 'flex', alignItems: 'center', padding: '3px 8px',
         background: 'var(--theia-titleBar-activeBackground)'
     });
-    const chat = document.createElement('button');
-    chat.type = 'button';
-    chat.textContent = 'AI Chat';
-    chat.setAttribute('aria-label', 'Open native AI Chat sidebar');
-    chat.onclick = () => { void commands.executeCommand('aiChat:toggle'); };
-    control.node.appendChild(chat);
-    const previewNotice = document.getElementById('skill-studio-preview-warning');
-    if (previewNotice) control.node.appendChild(previewNotice);
+    control.node.appendChild(previewNotice);
     void app.shell.addWidget(control, { area: 'top' });
     return { dispose() { control.dispose(); } };
 }
@@ -121,11 +118,11 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
         let stopped = false;
         let added: { dispose(): void } | undefined;
         let changed: { dispose(): void } | undefined;
-        let aiChatLauncher: { dispose(): void } | undefined;
+        let previewNoticeWidget: { dispose(): void } | undefined;
         return {
             onStart(app: FrontendApplication) {
                 const shell = app.shell;
-                aiChatLauncher = addAiChatLauncher(app, commands);
+                previewNoticeWidget = addPreviewNotice(app);
                 let storage: Storage | undefined;
                 try {
                     // sessionStorage belongs to this browser tab. A global
@@ -308,7 +305,7 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
                 stopped = true;
                 added?.dispose();
                 changed?.dispose();
-                aiChatLauncher?.dispose();
+                previewNoticeWidget?.dispose();
             }
         };
     }).inSingletonScope();
