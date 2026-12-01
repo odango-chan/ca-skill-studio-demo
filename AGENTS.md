@@ -10,6 +10,8 @@ Skill DSL 与正式语言契约由 ca-skills 拥有；Compiler、Host Context、
 
 Theia browser-only 是唯一在线工作台。独立 Classic 浏览器工作台、Classic 发布路径及旧构建入口已经退役；不得重新引入平行工作台、旧菜单或旧项目管理实现。
 
+当前 AI Change Review 是独立的提案审阅 / Apply 编辑面板；原生 AI Chat 固定在 Theia 右侧 Sidebar。两者职责分离，不得重新引入 AI Workbench / Console 模式切换或顶部重复 Chat launcher。
+
 当前优先建设开发与编辑。Case、Qualification、发布和 Runtime 执行工作台后置。不得把编辑器诊断冒充 Compiler 结果，不得将浏览器测试冒充真实 Runtime / 5GC E2E。
 
 ## Required reading — in order
