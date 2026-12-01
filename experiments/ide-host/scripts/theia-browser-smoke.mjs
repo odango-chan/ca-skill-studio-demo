@@ -885,7 +885,7 @@ try{
   if(requireEditor&&expectNativeAiSidebar){
     const studioNavigation=await evalJS(`(()=>({
       modeSwitch:!!document.querySelector('[aria-label="Skill Studio mode"]'),
-      duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),
+      duplicateLauncher:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length>0,
       groups:window.__skillStudioFixedEditorLayout?.().tabBarCount
     }))()`);
     if(studioNavigation.modeSwitch || (expectNoAiChatLauncher && studioNavigation.duplicateLauncher) || studioNavigation.groups!==1)
@@ -2691,7 +2691,7 @@ try{
       const commands=c.get(commandKey),shell=c.get(shellKey);
       const find=()=>shell.getWidgets('right').find(item=>item.id==='chat-view-widget');
       if(!find()?.isVisible)await commands.executeCommand('aiChat:toggle');
-      return {visible:find()?.isVisible===true,groups:window.__skillStudioFixedEditorLayout().tabBarCount,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),duplicateLauncherButtons:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length};
+      return {visible:find()?.isVisible===true,groups:window.__skillStudioFixedEditorLayout().tabBarCount,duplicateLauncher:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length>0,duplicateLauncherButtons:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length};
     })()`);
     const expectedLauncherPresent=!expectNoAiChatLauncher;
     if(nativeSidebar?.visible!==true||nativeSidebar.groups!==1||
@@ -2713,7 +2713,7 @@ try{
           const overlaps=warning.left<sidebar.right&&warning.right>sidebar.left&&
             warning.top<sidebar.bottom&&warning.bottom>sidebar.top;
           resolve({visible:warning.width>0&&warning.height>0&&getComputedStyle(note).visibility==='visible',
-            docked:note.closest(${JSON.stringify(expectNoAiChatLauncher?'#skill-studio-preview-notice':'#skill-studio-ai-chat-launcher')})!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),expectedLauncherPresent:${!expectNoAiChatLauncher},overlaps,
+            docked:note.closest('#skill-studio-ai-chat-launcher')!==null,duplicateLauncher:document.querySelectorAll('#skill-studio-ai-chat-launcher button').length>0,expectedLauncherPresent:${!expectNoAiChatLauncher},overlaps,
             sidebarVisible:sidebar.width>0&&sidebar.height>0});
         })))`);
         if(!noteLayout?.visible||!noteLayout.docked||noteLayout.duplicateLauncher!==noteLayout.expectedLauncherPresent||noteLayout.overlaps||!noteLayout.sidebarVisible)
