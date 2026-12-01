@@ -18,6 +18,7 @@ const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
 const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
+const expectNativeAiSidebar=process.env.THEIA_EXPECT_NATIVE_AI_SIDEBAR!=="0";
 const skipBackendOnlyAiAuthoringAcceptance=
   process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
 const requireEditor=Boolean(externalUrl)||requireWebview;
@@ -879,110 +880,15 @@ try{
       typeof k==='function'&&k.prototype?.executeCommand&&k.prototype?.getCommand);
     return c.get(key).executeCommand(${JSON.stringify(id)},...${JSON.stringify(args)});
   })()`);
-  if(requireEditor){
-    let initialIdentity=null;
-    for(let attempt=0;attempt<30;attempt++){
-      initialIdentity=await studioCommand("skillStudio.internal.workspaceIdentityAcceptance");
-      if(initialIdentity?.defaultProcedure)break;
-      await sleep(100);
-    }
-    if(!initialIdentity?.defaultProcedure)
-      throw Error("Could not resolve the default Procedure before opening AI Workbench");
-    await studioCommand("skillStudio.openProcedure",initialIdentity.defaultProcedure);
-  }
-  const readWorkspaceMode=async()=>{
-    const diagnostics=await evalJS(`(async()=>{
-      const c=window.theia?.container;
-      if(!c)return null;
-      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
-        typeof x==='function'&&x.prototype?.executeCommand&&
-        x.prototype?.registerCommand&&x.prototype?.getCommand);
-      try{return key?await c.get(key).executeCommand(
-        "skillStudio.internal.workspaceModeDiagnostics"):null;}
-      catch{return null;}
-    })()`);
-    const ui=await evalJS(`(()=> {
-      const nav=document.getElementById('skill-studio-workspace-mode');
-      const pressed=nav?.querySelector('[aria-pressed="true"]');
-      return {
-        navExists:!!nav,
-        mode:pressed?.textContent?.trim()??null,
-        switching:!!nav?.querySelector('button:disabled'),
-        groups:window.__skillStudioFixedEditorLayout?.().tabBarCount,
-        buttons:[...(nav?.querySelectorAll('button')??[])].map(button=>({
-          text:button.textContent?.trim()??"",
-          disabled:button.disabled,
-          pressed:button.getAttribute('aria-pressed')
-        }))
-      };
-    })()`);
-    const extensionMode=diagnostics?.mode==="ai"?"AI Workbench":
-      diagnostics?.mode==="console"?"Console":null;
-    return {
-      mode:extensionMode??ui?.mode??null,
-      switching:diagnostics?.switching??ui?.switching??false,
-      groups:ui?.groups,
-      extensionMode:diagnostics?.mode??null,
-      nativeShellBridgeSeen:diagnostics?.nativeShellBridgeSeen??null,
-      consoleEditor:diagnostics?.consoleEditor??null,
-      ui
-    };
-  };
-  const invokeWorkspaceMode=async label=>{
-    const commandId=label==="AI Workbench"?"skillStudio.openAiAuthoring":"skillStudio.openConsole";
-    const invoked=await evalJS(`(async()=>{
-      const c=window.theia?.container;
-      if(!c)return false;
-      const key=[...(c._bindingDictionary?._map?.keys?.()??[])].find(x=>
-        typeof x==='function'&&x.prototype?.executeCommand&&
-        x.prototype?.registerCommand&&x.prototype?.getCommand);
-      if(!key)return false;
-      try{return await c.get(key).executeCommand(${JSON.stringify(commandId)});}
-      catch{return false;}
-    })()`);
-    if(invoked!==true)throw Error("Could not invoke the registered Studio workspace-mode command: "+label);
-  };
-  const switchWorkspaceMode=async label=>{
-    const clicked=await evalJS(`(() => {
-      const button=[...document.querySelectorAll('#skill-studio-workspace-mode button')]
-        .find(item=>item.textContent?.trim()===${JSON.stringify(label)});
-      if(!button || !button.getClientRects().length) return false;
-      button.click();
-      return true;
-    })()`);
-    if(!clicked)await invokeWorkspaceMode(label);
-    for(let attempt=0;attempt<100;attempt++){
-      const state=await readWorkspaceMode();
-      if(state?.mode===label && !state.switching && state.groups===1)return;
-      await sleep(100);
-    }
-    if(clicked){
-      await invokeWorkspaceMode(label);
-      for(let attempt=0;attempt<100;attempt++){
-        const state=await readWorkspaceMode();
-        if(state?.mode===label && !state.switching && state.groups===1)return;
-        await sleep(100);
-      }
-    }
-    throw Error("Mode switch did not preserve one editor group: "+
-      JSON.stringify({label,actual:await readWorkspaceMode()}));
-  };
-  if(requireEditor){
-    let initialMode;
-    for(let attempt=0;attempt<100;attempt++){
-      initialMode=await readWorkspaceMode();
-      if((expectRestoredProfile
-          ?["AI Workbench","Console"].includes(initialMode?.mode)
-          :initialMode?.mode==='AI Workbench')&&initialMode.groups===1)break;
-      await sleep(100);
-    }
-    const allowedModes=expectRestoredProfile?["AI Workbench","Console"]:["AI Workbench"];
-    if(!allowedModes.includes(initialMode?.mode)||initialMode.groups!==1)
-      throw Error("Studio profile did not restore one supported workspace mode: "+JSON.stringify(initialMode));
-    console.log("STUDIO_WORKSPACE_MODE_RESTORED_CHROMIUM",JSON.stringify(initialMode));
-    if(initialMode.mode!=="AI Workbench")await switchWorkspaceMode('AI Workbench');
-    await switchWorkspaceMode('Console');
-    console.log("STUDIO_WORKSPACE_MODE_DEFAULT_CHROMIUM_PASS");
+  if(requireEditor&&expectNativeAiSidebar){
+    const studioNavigation=await evalJS(`(()=>({
+      modeSwitch:!!document.querySelector('[aria-label="Skill Studio mode"]'),
+      aiChatLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),
+      groups:window.__skillStudioFixedEditorLayout?.().tabBarCount
+    }))()`);
+    if(studioNavigation.modeSwitch || !studioNavigation.aiChatLauncher || studioNavigation.groups!==1)
+      throw Error("Skill Studio must keep one native Source workspace and expose AI through the sidebar, without a top-level mode switch: "+JSON.stringify(studioNavigation));
+    console.log("STUDIO_SINGLE_WORKSPACE_AI_SIDEBAR_CHROMIUM_PASS",JSON.stringify(studioNavigation));
   }
   const afterImport=await evalJS(`(async()=>{
     const names=[];let opfsError=null;
@@ -1106,8 +1012,8 @@ try{
     dependencyIds:identity.exampleInterface.dependencyIds??null,
     lockedDependencyCount:identity.exampleInterface.lockedDependencyCount
   }));
-  // A restored profile may reopen a Contract or the AI review tab. Select the
-  // default Procedure explicitly before asserting its Preview graph.
+  // A restored profile may reopen another Source file or the review tab.
+  // Select the default Procedure explicitly before asserting its Preview graph.
   if(requireEditor)await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
   if(requireEditor){
     const previewActivation=await evalJS(`(async()=>{
@@ -1791,7 +1697,7 @@ try{
     phaseEvidence:workbenchEvidence?.phaseEvidence??null,
     languageServiceStatus:workbenchEvidence?.languageServiceStatus??null
   }));
-  if(requireEditor){
+  if(requireEditor&&expectNativeAiSidebar){
     await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
     const sourceState=action=>evalJS(`(() => {
       const c=window.theia.container;
@@ -1803,22 +1709,22 @@ try{
       if(!model)return null;
       if(${JSON.stringify(action)}==='edit'){
         editor.pushUndoStop();
-        editor.executeEdits('mode-acceptance',[{
+        editor.executeEdits('source-review-acceptance',[{
           range:{startLineNumber:1,startColumn:1,endLineNumber:1,endColumn:1},
-          text:'# studio-mode-unsaved-sentinel\\n'
+          text:'# studio-source-review-sentinel\\n'
         }]);
         editor.pushUndoStop();
       }
       if(${JSON.stringify(action)}==='undo')editor.trigger('keyboard','undo',null);
       return {uri:model.uri.toString(),text:model.getValue(),dirty:widget.saveable?.dirty};
     })()`);
-    await switchWorkspaceMode('Console');
     const original=await sourceState('read');
     const dirty=await sourceState('edit');
-    if(!original || !dirty?.text.startsWith('# studio-mode-unsaved-sentinel'))
-      throw Error("Unable to prepare native unsaved Source for mode acceptance");
-    await switchWorkspaceMode('AI Workbench');
-    await switchWorkspaceMode('Console');
+    if(!original || !dirty?.text.startsWith('# studio-source-review-sentinel'))
+      throw Error("Unable to prepare native unsaved Source for review-tab acceptance");
+    const openedReview=await studioCommand("skillStudio.openAiChangeReview");
+    if(openedReview!==true)throw Error("AI Change Review could not open beside the native Source workspace");
+    await studioCommand("skillStudio.openProcedure",identity.defaultProcedure);
     const matchesDirtySource=state=>state?.uri===dirty.uri&&state.text===dirty.text&&
       (dirty.dirty!==true||state.dirty===true);
     let restored=null;
@@ -1827,33 +1733,32 @@ try{
       if(matchesDirtySource(restored))break;
       await sleep(100);
     }
-    const modeDiagnostics=await studioCommand("skillStudio.internal.workspaceModeDiagnostics");
-    console.log("STUDIO_WORKSPACE_MODE_DIAGNOSTICS_CHROMIUM",JSON.stringify(modeDiagnostics));
-    if(!matchesDirtySource(restored))
-      throw Error("Console round trip lost selected file or unsaved Source: "+
+    const sourceDiagnostics=await studioCommand("skillStudio.internal.nativeSourceDiagnostics");
+    console.log("STUDIO_NATIVE_SOURCE_STATE_DIAGNOSTICS_CHROMIUM",JSON.stringify(sourceDiagnostics));
+    if(!matchesDirtySource(restored)||sourceDiagnostics?.sourceEditor?.uri!==dirty.uri)
+      throw Error("Opening and returning from AI Change Review lost the native unsaved Source: "+
         JSON.stringify({expectedUri:dirty.uri,actualUri:restored?.uri,
-          expectedDirty:dirty.dirty,actualDirty:restored?.dirty,modeDiagnostics}));
+          expectedDirty:dirty.dirty,actualDirty:restored?.dirty,sourceDiagnostics}));
     await sourceState('undo');
     for(let attempt=0;attempt<40;attempt++){
       if((await sourceState('read'))?.text===original.text)break;
       await sleep(100);
     }
     if((await sourceState('read'))?.text!==original.text)
-      throw Error("Native Undo after mode round trip failed");
-    // Start the Gateway scenario with a fresh editor context after changing its
-    // endpoint. Console mode intentionally keeps the current AI view alive.
+      throw Error("Native Undo after AI Change Review round trip failed");
     const closed=await evalJS(`(async () => {
       const c=window.theia.container;
       const key=[...c._bindingDictionary._map.keys()].find(k=>
         typeof k==='function'&&k.prototype?.getWidgets&&k.prototype?.closeWidget);
       const shell=c.get(key);
-      const ai=shell.getWidgets('main').find(widget=>widget.title.label==='AI Procedure Authoring');
-      if(!ai)return false;
-      await shell.closeWidget(ai.id);
-      return !shell.getWidgets('main').some(widget=>widget.id===ai.id);
+      const review=shell.getWidgets('main').find(widget=>widget.title.label==='AI Change Review');
+      if(!review)return false;
+      await shell.closeWidget(review.id);
+      return !shell.getWidgets('main').some(widget=>widget.id===review.id);
     })()`);
-    if(!closed)throw Error("Could not close the isolated workspace-mode test tab");
-    console.log("STUDIO_WORKSPACE_MODE_DIRTY_BUFFER_CHROMIUM_PASS");
+    if(!closed)throw Error("Could not close the isolated AI Change Review test tab");
+    console.log("STUDIO_NATIVE_SOURCE_REVIEW_TAB_DIRTY_BUFFER_CHROMIUM_PASS");
+
   }
   let aiAuthoringEvidence=null;
   if(requireEditor&&externalUrl&&!skipBackendOnlyAiAuthoringAcceptance){
@@ -1980,7 +1885,7 @@ try{
               "}))()"
           });
           const view=evaluated.result?.value;
-          if(view?.title==="AI Procedure Authoring"){
+          if(view?.title==="AI Change Review"){
             aiContextId=world.executionContextId;
             aiFrameId=frame.id;
             return view;
@@ -1997,9 +1902,9 @@ try{
       });
       if(configured!==true)throw Error("AI Gateway mock route could not be configured in the acceptance host");
       await nativeCommand("skillStudio.openProcedure",identity.defaultProcedure);
-      const opened=await nativeCommand("skillStudio.openAiAuthoring");
+      const opened=await nativeCommand("skillStudio.openAiChangeReview");
       if(opened!==true)
-        throw Error("AI Procedure Authoring command did not open its standalone Editor Tab");
+        throw Error("AI Change Review command did not open its standalone Editor Tab");
       let initialView=null;
       let latest=[];
       for(let attempt=0;attempt<120&&!initialView;attempt++){
@@ -2015,9 +1920,9 @@ try{
         if(!initialView)await sleep(100);
       }
       if(!initialView)
-        throw Error("AI Procedure Authoring Editor Tab did not load the live Package context and configured Gateway: "+
+        throw Error("AI Change Review Editor Tab did not load the live Package context and configured Gateway: "+
           JSON.stringify(latest));
-      if(initialView.reviewOpen!==false)throw Error("Fresh Agent session must start with the chat surface");
+      if(initialView.reviewOpen!==true)throw Error("Theia Chat must open a review-only tab; conversation stays in the native sidebar");
       if(!initialView.csp.includes("default-src 'none'")||
          !initialView.csp.includes("connect-src 'none'")||
          !initialView.csp.includes("script-src 'nonce-"))
@@ -2099,7 +2004,7 @@ try{
          proposalView.flowGroups<1||proposalView.diffAddedRows<1||
          proposalView.diffRemovedRows<0||!proposalView.diffSummary.includes("新增")||
          !proposalView.validationText.includes("FAIL")) {
-        throw Error("AI Workbench three-region semantic/Source/Compiler review did not render: "+
+        throw Error("AI Change Review Plan/Flow/Diff/Validation view did not render: "+
           JSON.stringify({tabs:proposalView.reviewTabs,flowGroups:proposalView.flowGroups,
             added:proposalView.diffAddedRows,removed:proposalView.diffRemovedRows,
             summary:proposalView.diffSummary,validation:proposalView.validationText}));
@@ -2271,7 +2176,7 @@ try{
           "return {opened,keyboard,restored:document.getElementById('tab-plan').getAttribute('aria-selected')==='true'};})()"
       });
       if(!tabNavigation.result?.value?.opened||!tabNavigation.result?.value?.keyboard||!tabNavigation.result?.value?.restored)
-        throw Error("AI Workbench keyboard-accessible review tabs failed in Chromium");
+        throw Error("AI Change Review keyboard-accessible review tabs failed in Chromium");
       if(!proposalView.compilerStatus.includes("Compiler v2.0.2 Check: FAIL")||
          !proposalView.patchState.includes("Compiler Check failed")||
          !proposalView.applyDisabled)
@@ -2326,8 +2231,8 @@ try{
         contextId:aiContextId,returnByValue:true,
         expression:"document.getElementById('task').value='unsent refine draft'"
       });
-      await switchWorkspaceMode('Console');
-      await switchWorkspaceMode('AI Workbench');
+      await nativeCommand("skillStudio.openProcedure",identity.defaultProcedure);
+      await nativeCommand("skillStudio.openAiChangeReview");
       const resumed=await readAiView();
       const retained=await command("Runtime.evaluate",{
         contextId:aiContextId,returnByValue:true,
@@ -2338,8 +2243,8 @@ try{
       if(!resumed?.proposalSummary || !resumed.candidateSource ||
           retained.result?.value?.history!==2 || retained.result.value.groups<1 ||
           retained.result.value.refine!=='unsent refine draft')
-        throw Error("AI Workbench round trip lost proposal, candidate, groups, refine or history");
-      console.log("STUDIO_WORKSPACE_MODE_AI_STATE_CHROMIUM_PASS");
+        throw Error("AI Change Review round trip lost proposal, candidate, groups, refine or history");
+      console.log("STUDIO_AI_REVIEW_TAB_STATE_CHROMIUM_PASS");
       const clickedHistory=await command("Runtime.evaluate",{
         contextId:aiContextId,returnByValue:true,
         expression:"(()=>{const buttons=[...document.querySelectorAll('#revisionTimeline .revision-entry button')];"+
@@ -2425,7 +2330,7 @@ try{
         "typeof k==='function'&&k.prototype?.activateWidget&&k.prototype?.addWidget);"+
         "if(!key)throw Error('Theia application shell not found');"+
         "const shell=c.get(key);"+
-        "const widget=shell.getWidgets('main').find(w=>w.title?.label==='AI Procedure Authoring');"+
+        "const widget=shell.getWidgets('main').find(w=>w.title?.label==='AI Change Review');"+
         "if(!widget)return {closed:false,reason:'AI Editor Tab missing before disposal'};"+
         "await shell.closeWidget(widget.id);"+
         "return {closed:!shell.getWidgets('main').some(w=>w.id===widget.id),id:widget.id};})()"
@@ -2460,9 +2365,15 @@ try{
       }
       if(!nativeReply?.includes("AI Authoring mock proposal") || !nativeReply.includes("Compiler Check"))
         throw Error("Native Theia SkillStudio reply did not report the candidate: "+nativeReply);
-      // Opening the review must replay the candidate without starting a new model request.
+      // The native Chat Agent must open the review automatically; no second model request or manual mode switch.
       const nativeRequests=gatewayRequests.length;
-      await nativeCommand("skillStudio.openAiAuthoring");
+      const reviewTabOpen=await evalJS(`(()=>{
+        const c=window.theia.container;
+        const key=[...c._bindingDictionary._map.keys()].find(k=>
+          typeof k==='function'&&k.prototype?.getWidgets);
+        return c.get(key).getWidgets('main').some(w=>w.title?.label==='AI Change Review');
+      })()`);
+      if(!reviewTabOpen)throw Error("Native Chat did not automatically open AI Change Review");
       let nativeReview;
       for(let attempt=0;attempt<80;attempt++){
         nativeReview=await readAiView();
@@ -2476,7 +2387,7 @@ try{
         const key=[...c._bindingDictionary._map.keys()].find(k=>
           typeof k==='function'&&k.prototype?.getWidgets&&k.prototype?.closeWidget);
         const shell=c.get(key);
-        const widget=shell.getWidgets('main').find(w=>w.title?.label==='AI Procedure Authoring');
+        const widget=shell.getWidgets('main').find(w=>w.title?.label==='AI Change Review');
         if(widget)await shell.closeWidget(widget.id);
       })()`);
       console.log("STUDIO_NATIVE_SKILL_CHAT_GATEWAY_REVIEW_CHROMIUM_PASS");
@@ -2611,7 +2522,7 @@ try{
       await nativeCommand("skillStudio.internal.configureAiGatewayAcceptance",{
         gatewayUrl:syntheticGatewayUrl,modelId:"deepseek-v4.1-flash"
       });
-      const opened=await nativeCommand("skillStudio.openAiAuthoring");
+      const opened=await nativeCommand("skillStudio.openAiChangeReview");
       if(opened!==true)throw Error("Synthetic production Editor Tab did not open");
       let positiveReady=false;
       for(let attempt=0;attempt<100;attempt++){
@@ -2673,12 +2584,12 @@ try{
          positiveRequests[0].model!=="deepseek-v4.1-flash"||
          !positiveRequests[0].session)
         throw Error("Expected one Host-owned model request for synthetic Editor Tab");
-      await switchWorkspaceMode('Console');
-      await switchWorkspaceMode('AI Workbench');
+      await nativeCommand("skillStudio.openProcedure",identity.defaultProcedure);
+      await nativeCommand("skillStudio.openAiChangeReview");
       const qualifiedAfterSwitch=await readAiView();
       if(qualifiedAfterSwitch?.applyDisabled!==false ||
          qualifiedAfterSwitch.candidateSource!==readyView.candidateSource)
-        throw Error("Mode round trip lost the Compiler-qualified candidate");
+        throw Error("AI review-tab round trip lost the Compiler-qualified candidate");
       const applied=await command("Runtime.evaluate",{
         contextId:aiContextId,
         returnByValue:true,
@@ -2758,7 +2669,7 @@ try{
           const overlaps=warning.left<sidebar.right&&warning.right>sidebar.left&&
             warning.top<sidebar.bottom&&warning.bottom>sidebar.top;
           resolve({visible:warning.width>0&&warning.height>0&&getComputedStyle(note).visibility==='visible',
-            docked:note.closest('#skill-studio-workspace-mode')!==null,overlaps,
+            docked:note.closest('#skill-studio-ai-chat-launcher')!==null,overlaps,
             sidebarVisible:sidebar.width>0&&sidebar.height>0});
         })))`);
         if(!noteLayout?.visible||!noteLayout.docked||noteLayout.overlaps||!noteLayout.sidebarVisible)
