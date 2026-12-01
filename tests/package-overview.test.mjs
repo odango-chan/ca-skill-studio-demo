@@ -210,7 +210,7 @@ test('restored Workspace startup opens Package Explorer and reveals Packages wit
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
   assert.deepEqual(events.slice(0,5),[
-    'skillStudio.packages.focus',
+    'workbench.view.explorer',
     'reveal:establish-pdu-session',
     'reveal:establish-pdu-session-mas',
     'reveal:nested',

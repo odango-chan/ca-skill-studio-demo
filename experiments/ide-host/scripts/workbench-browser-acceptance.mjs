@@ -135,12 +135,12 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     "const r=active?.getBoundingClientRect();"+
     "return {previous:active?{label:active.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}:null};})()");
   // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
-  // The view may be persisted as collapsed in an upgraded profile. Focus its
-  // generated TreeView command explicitly; focusing only the Explorer container
-  // does not expand a collapsed child view and synthetic header.click() is inert
-  // in Theia's restored ViewContainerPart.
+  // The view may be persisted as collapsed in an upgraded profile. Activate
+  // the native Explorer container before refreshing/revealing its TreeView;
+  // Theia's generated per-view focus command can resolve without expanding a
+  // restored ViewContainerPart, and synthetic header.click() is inert there.
   await invoke('workbench.files.action.focusFilesExplorer');
-  await invoke('skillStudio.packages.focus');
+  await invoke('workbench.view.explorer');
   await invoke('skillStudio.refreshPackages');
   let packageExplorerReveal=null;
   for(let attempt=0;attempt<50;attempt++){
