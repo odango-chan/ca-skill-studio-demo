@@ -8,6 +8,8 @@ Studio 拥有浏览器编辑器，不拥有正式 Skill/Runtime/MCP 业务真相
 
 - [CA-SL v1alpha5 Studio Integration](design/ca-sl-v1alpha5-studio-preview.md) — 正式规范来源 pin、Node-entry Wait 编辑投影、Compiler fail-closed 与产品资格边界
 
+- [CA-SL 1.6.0 / Compiler API `/2` migration checklist（只读准备，未授权迁移）](design/ca-sl-1.6.0-api2-migration-checklist.md) — 文件级盘点与映射；不启动迁移，不改变 Issue #308 的 wait 条件
+
 1. [README](../README.md) 与 [AGENTS](../AGENTS.md) — 目标/开发规约
 2. [WORK](WORK.md) — **唯一当前实现与验收状态**；[WORK-history](WORK-history.md) 保存日期化 WORK 快照与历史 Traceability 证据，仅用于追溯
 3. [TRACEABILITY](TRACEABILITY.md) — Contract/设计 → 生产代码 → 测试 → 实际证据
