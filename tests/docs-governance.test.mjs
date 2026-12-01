@@ -99,7 +99,8 @@ test("TRACEABILITY stays current and archives dated evidence",()=>{
 
 test("documentation governance identifies the current dependency architecture and WORK compaction follow-up",()=>{
   const governance=content("docs/DOCUMENTATION.md");
-  assert.match(governance,/Updated: 2026-11-26/);
+  assert.match(governance,/Updated: \d{4}-\d{2}-\d{2}/);
+  assert.match(governance,/Current baseline: main@[0-9a-f]{40}/);
   assert.match(governance,/dependency-and-interface-package\.md/);
   assert.match(governance,/#285/);
   assert.match(governance,/WORK-history\.md/);
