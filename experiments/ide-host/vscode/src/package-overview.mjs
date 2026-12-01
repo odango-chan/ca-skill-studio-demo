@@ -359,21 +359,18 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     // workbench.view.explorer (which toggles the whole Explorer container),
     // this idempotently opens this exact view without closing an already-open
     // Explorer. Then reveal package rows and return focus to the Source editor.
-    let viewOpened=false;
     for(const command of [
       'skillStudio.packages.open',
-      'skillStudio.packages.focus',
-      'workbench.view.explorer'
+      'skillStudio.packages.focus'
     ]){
       try{
         await vscode.commands.executeCommand(command);
-        viewOpened=true;
         break;
-      }catch{/* Continue to the next host-supported view-opening command. */}
+      }catch{/* Native VS Code falls through to TreeView.reveal below. */}
     }
-    // TreeView.reveal also opens its view when supported by the host. Do not
-    // make inventory scanning depend on a host-specific command being present.
-    void viewOpened;
+    // TreeView.reveal opens its view when it is not already visible. This
+    // preserves native VS Code behavior without using Theia's toggling
+    // workbench.view.explorer command as a fallback.
     try{
       for(const pkg of list){
         await treeView.reveal(packageNode(pkg),{
