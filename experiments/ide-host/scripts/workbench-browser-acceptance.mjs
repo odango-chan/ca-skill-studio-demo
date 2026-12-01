@@ -190,16 +190,43 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   async function revealTreeRow(row,label){
     const id=row?.nodeIds?.[0];
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
+    const scrolled=await evalJS(`(()=>{
+      const anchor=[...document.querySelectorAll('[data-node-id]')].
+        find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
+      const rowEl=anchor?.closest('.theia-TreeNode');
+      if(!rowEl)return {found:false};
+      // Theia 1.76 TreeWidget uses its own tree element as the scroll
+      // container and sets overflow:hidden for PerfectScrollbar. Generic
+      // overflowY:auto detection therefore misses the actual scroller.
+      const tree=rowEl.closest('.theia-Tree');
+      if(tree){
+        const rowRect=rowEl.getBoundingClientRect();
+        const treeRect=tree.getBoundingClientRect();
+        const targetTop=treeRect.top+Math.max(8,(tree.clientHeight-rowRect.height)/2);
+        tree.scrollTop+=rowRect.top-targetTop;
+      }else rowEl.scrollIntoView({block:'center',inline:'nearest'});
+      return {found:true,treeFound:Boolean(tree),scrollTop:tree?.scrollTop??null,
+        scrollHeight:tree?.scrollHeight??null,clientHeight:tree?.clientHeight??null};
+    })()`);
+    if(!scrolled?.found)throw Error('Native tree row is not reachable: '+label+' '+JSON.stringify({scrolled,row}));
+    await sleep(80);
     const target=await evalJS(`(()=>{
       const anchor=[...document.querySelectorAll('[data-node-id]')].
         find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const rowEl=anchor?.closest('.theia-TreeNode');
       if(!rowEl)return {found:false};
-      rowEl.scrollIntoView({block:'center',inline:'nearest'});
       const r=rowEl.getBoundingClientRect();
-      return {found:true,visible:r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&r.right>0&&r.bottom>0};
+      const tree=rowEl.closest('.theia-Tree');
+      const tr=tree?.getBoundingClientRect();
+      return {found:true,visible:r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&r.right>0&&r.bottom>0,
+        rect:{x:r.x,y:r.y,width:r.width,height:r.height},
+        treeRect:tr?{x:tr.x,y:tr.y,width:tr.width,height:tr.height}:null,
+        scrollTop:tree?.scrollTop??null,scrollHeight:tree?.scrollHeight??null,
+        clientHeight:tree?.clientHeight??null};
     })()`);
-    if(!target?.found)throw Error('Native tree row is not reachable: '+label+' '+JSON.stringify({target,row}));
+    if(!target?.found||!target.visible)
+      throw Error('Native tree row did not enter the visible TreeWidget viewport: '+
+        label+' '+JSON.stringify({scrolled,target,row}));
     return target;
   }
 
@@ -209,33 +236,24 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   async function clickVisibleToggle(row,label){
     const id=row.nodeIds?.[0];
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
+    await revealTreeRow(row,label);
     const target=await evalJS(`(()=>{
       const anchor=[...document.querySelectorAll('[data-node-id]')]
         .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
       if(!toggle)return {found:false};
-      // The native Explorer may have been scrolled to its final row. Center
-      // the target inside the actual tree scroller before dispatching input;
-      // a visible hit-test at the viewport edge is not a reliable click.
-      let scroller=null;
-      for(let parent=toggle.parentElement;parent;parent=parent.parentElement){
-        const style=getComputedStyle(parent);
-        if((style.overflowY==='auto'||style.overflowY==='scroll')&&
-           parent.scrollHeight>parent.clientHeight+4){scroller=parent;break;}
-      }
-      if(scroller){
-        const before=toggle.getBoundingClientRect();
-        const desired=Math.max(120,Math.min(innerHeight-120,innerHeight/2));
-        scroller.scrollTop+=before.top+before.height/2-desired;
-      }
-      toggle.scrollIntoView({block:'center',inline:'nearest'});
       const r=toggle.getBoundingClientRect();
       const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
       const hit=document.elementFromPoint(x,y);
+      const tree=toggle.closest('.theia-Tree');
+      const tr=tree?.getBoundingClientRect();
       return {found:true,x,y,hitWithinToggle:hit===toggle||toggle.contains(hit),
         hitClass:typeof hit?.className==='string'?hit.className:'',
         toggleClass:toggle.className,nodeId:toggle.getAttribute('data-node-id'),
-        pointerEvents:getComputedStyle(toggle).pointerEvents};
+        pointerEvents:getComputedStyle(toggle).pointerEvents,
+        treeRect:tr?{x:tr.x,y:tr.y,width:tr.width,height:tr.height}:null,
+        scrollTop:tree?.scrollTop??null,scrollHeight:tree?.scrollHeight??null,
+        clientHeight:tree?.clientHeight??null};
     })()`);
     if(!target?.found||!target.hitWithinToggle)
       throw Error('Native Package toggle is not reachable by mouse: '+label+' '+
