@@ -2713,7 +2713,7 @@ try{
           const overlaps=warning.left<sidebar.right&&warning.right>sidebar.left&&
             warning.top<sidebar.bottom&&warning.bottom>sidebar.top;
           resolve({visible:warning.width>0&&warning.height>0&&getComputedStyle(note).visibility==='visible',
-            docked:note.closest(expectNoAiChatLauncher?'#skill-studio-preview-notice':'#skill-studio-ai-chat-launcher')!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),expectedLauncherPresent:!expectNoAiChatLauncher,overlaps,
+            docked:note.closest(${JSON.stringify(expectNoAiChatLauncher?'#skill-studio-preview-notice':'#skill-studio-ai-chat-launcher')})!==null,duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),expectedLauncherPresent:${!expectNoAiChatLauncher},overlaps,
             sidebarVisible:sidebar.width>0&&sidebar.height>0});
         })))`);
         if(!noteLayout?.visible||!noteLayout.docked||noteLayout.duplicateLauncher!==noteLayout.expectedLauncherPresent||noteLayout.overlaps||!noteLayout.sidebarVisible)
