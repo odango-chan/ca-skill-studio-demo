@@ -19,7 +19,7 @@
 | Area | Tracking | Exit condition |
 |---|---|---|
 | Product acceptance | [#279](https://github.com/odango-chan/ca-skill-studio-demo/issues/279) | Complete the current-main architecture, code, docs and exact-head acceptance audit |
-| Persistent workspace | [#225](https://github.com/odango-chan/ca-skill-studio-demo/issues/225), [#239](https://github.com/odango-chan/ca-skill-studio-demo/issues/239) | Deploy the passing #304 candidate, then verify the user's existing profile; separately close OPFS EIO recovery |
+| Persistent workspace | [#225](https://github.com/odango-chan/ca-skill-studio-demo/issues/225), [#239](https://github.com/odango-chan/ca-skill-studio-demo/issues/239) | Verify the post-#306 deployed build and the user's existing profile; separately close OPFS EIO recovery |
 | Action parity | [#237](https://github.com/odango-chan/ca-skill-studio-demo/issues/237) | Inventory contributed commands / visible actions; remove retired labels and hidden patch affordances |
 | Markdown worker | [#288](https://github.com/odango-chan/ca-skill-studio-demo/issues/288) | Capture the actual worker / TreeModel stack and add a deterministic regression; a clean retry is not resolution |
 | Compiler v2.1.0 | [#269](https://github.com/odango-chan/ca-skill-studio-demo/issues/269) | Refresh the Worker slice and complete generic API integration only after formal MAS / Host Context Interface Package roots exist |
