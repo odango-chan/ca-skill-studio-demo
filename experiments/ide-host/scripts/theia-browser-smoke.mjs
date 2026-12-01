@@ -1552,11 +1552,21 @@ try{
             r.right>0&&r.bottom>0;
         }),matches:matches.length};
       });
+      const treeNodeDetails=nodes.map(node=>{
+        const segment=node.querySelector('.theia-TreeNodeSegment');
+        const toggle=node.querySelector('[data-node-id]');
+        return {
+          segmentId:segment?.id??null,
+          toggleId:toggle?.getAttribute('data-node-id')??null,
+          text:(segment?.innerText??segment?.textContent??node.innerText??node.textContent??'').trim(),
+          ariaLabel:segment?.getAttribute('aria-label')??node.getAttribute('aria-label')??null
+        };
+      });
       const headerRect=header?.getBoundingClientRect();
       return {headerFound:!!header,
         headerVisible:!!headerRect&&headerRect.width>0&&headerRect.height>0,
         partHeight:partRect?.height??null,treeNodeCount:nodes.length,
-        packageNodes,
+        packageNodes,treeNodeDetails,
         visiblePackageNames:packageNodes.filter(item=>item.visible).map(item=>item.name)};
     })()`);
     if(persistedPackageExplorerUi?.headerFound&&
