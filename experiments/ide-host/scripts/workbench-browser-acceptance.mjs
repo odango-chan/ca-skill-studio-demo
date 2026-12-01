@@ -142,23 +142,28 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   await invoke('workbench.files.action.focusFilesExplorer');
   await invoke('skillStudio.packages.focus');
   await invoke('skillStudio.refreshPackages');
-  const packageExplorerReveal=await evalJS(`(()=>{
-    const header=[...document.querySelectorAll('.theia-view-container-part-header')]
-      .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
-        x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
-    const part=header?.closest('.part');
-    const rect=part?.getBoundingClientRect();
-    const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
-    const visibleNodes=nodes.filter(node=>{
-      const r=node.getBoundingClientRect();
-      return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
-        r.right>0&&r.bottom>0;
-    }).length;
-    return {found:Boolean(header),partHeight:rect?.height??null,
-      headerClass:header?.className??null,
-      ariaExpanded:header?.getAttribute('aria-expanded')??null,
-      treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
-  })()`);
+  let packageExplorerReveal=null;
+  for(let attempt=0;attempt<50;attempt++){
+    packageExplorerReveal=await evalJS(`(()=>{
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+        .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const rect=part?.getBoundingClientRect();
+      const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
+      const visibleNodes=nodes.filter(node=>{
+        const r=node.getBoundingClientRect();
+        return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+          r.right>0&&r.bottom>0;
+      }).length;
+      return {found:Boolean(header),partHeight:rect?.height??null,
+        headerClass:header?.className??null,
+        ariaExpanded:header?.getAttribute('aria-expanded')??null,
+        treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
+    })()`);
+    if(packageExplorerReveal?.found&&packageExplorerReveal.visibleNodeCount>0)break;
+    await sleep(100);
+  }
   console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
   if(!packageExplorerReveal?.found||packageExplorerReveal.visibleNodeCount===0)
     throw Error('Native Package Explorer view did not become visible after its focus command: '+

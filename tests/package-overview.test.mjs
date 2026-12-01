@@ -172,8 +172,8 @@ test('Compiler project Package Overview scans only skills, never lib or output',
   assert.equal(scan.packages[0].corePresent,3);
 });
 
-test('restored Workspace startup reveals discovered Packages without stealing editor focus',async()=>{
-  const commands=new Map(),revealed=[];
+test('restored Workspace startup opens Package Explorer and reveals Packages without stealing Source focus',async()=>{
+  const commands=new Map(),revealed=[],events=[];
   let registered=0;
   class Emitter{constructor(){this.event=()=>{};}fire(){}dispose(){}}
   class Item{constructor(label,state){this.label=label;this.collapsibleState=state;}}
@@ -193,9 +193,12 @@ test('restored Workspace startup reveals discovered Packages without stealing ed
       registered++;
       assert.equal(id,'skillStudio.packages');
       assert.ok(treeDataProvider);
-      return {async reveal(item,options){revealed.push({label:item.label,options});},dispose(){}};
+      return {async reveal(item,options){revealed.push({label:item.label,options});events.push('reveal:'+item.label);},dispose(){}};
     }},
-    commands:{registerCommand(id,fn){commands.set(id,fn);return noop();}}
+    commands:{
+      registerCommand(id,fn){commands.set(id,fn);return noop();},
+      async executeCommand(id){events.push(id);}
+    }
   };
   const context={subscriptions:[]};
   const view=registerPackageOverview(vscode,context);
@@ -206,6 +209,13 @@ test('restored Workspace startup reveals discovered Packages without stealing ed
   ]);
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
+  assert.deepEqual(events.slice(0,5),[
+    'skillStudio.packages.focus',
+    'reveal:establish-pdu-session',
+    'reveal:establish-pdu-session-mas',
+    'reveal:nested',
+    'workbench.action.focusActiveEditorGroup'
+  ]);
   const beforeExplicitReveal=revealed.length;
   assert.equal(await view.revealPackages(),true);
   assert.equal(revealed.length,beforeExplicitReveal+3,

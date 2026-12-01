@@ -354,12 +354,26 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   let initialRevealPromise=null;
   async function revealTreePackages(list){
     if(!treeView?.reveal||!list.length)return false;
-    for(const pkg of list){
-      await treeView.reveal(packageNode(pkg),{
-        expand:1,focus:false,select:false
-      });
+    // A restored Theia profile may remember the Package Explorer view itself
+    // as collapsed. Reveal cannot populate a view that has not been opened,
+    // so activate this native view first, then restore keyboard focus to the
+    // current Source editor after its rows have been revealed.
+    try{await vscode.commands.executeCommand('skillStudio.packages.focus');}
+    catch{
+      try{await vscode.commands.executeCommand('workbench.view.explorer');}
+      catch{}
     }
-    return true;
+    try{
+      for(const pkg of list){
+        await treeView.reveal(packageNode(pkg),{
+          expand:1,focus:false,select:false
+        });
+      }
+      return true;
+    }finally{
+      try{await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');}
+      catch{}
+    }
   }
   async function revealInitialPackages(list){
     if(initialRevealStarted)return initialRevealPromise??false;
