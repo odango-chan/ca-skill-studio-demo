@@ -385,6 +385,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   async function revealInitialPackages(list){
     if(initialRevealPromise)return initialRevealPromise;
     if(!list.length)return false;
+    if(typeof vscode.commands?.executeCommand!=='function'&&typeof treeView?.reveal!=='function')return false;
     if(initialRevealStarted&&treeReads>0)return true;
     initialRevealStarted=true;
     initialRevealPromise=(async()=>{
