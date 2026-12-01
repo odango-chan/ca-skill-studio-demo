@@ -359,13 +359,21 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     // workbench.view.explorer (which toggles the whole Explorer container),
     // this idempotently opens this exact view without closing an already-open
     // Explorer. Then reveal package rows and return focus to the Source editor.
-    try{await vscode.commands.executeCommand('skillStudio.packages.open');}
-    catch(error){
-      // Keep the generated .focus command as a compatibility fallback for
-      // hosts that expose the focus action but not the explicit open action.
-      try{await vscode.commands.executeCommand('skillStudio.packages.focus');}
-      catch{throw error;}
+    let viewOpened=false;
+    for(const command of [
+      'skillStudio.packages.open',
+      'skillStudio.packages.focus',
+      'workbench.view.explorer'
+    ]){
+      try{
+        await vscode.commands.executeCommand(command);
+        viewOpened=true;
+        break;
+      }catch{/* Continue to the next host-supported view-opening command. */}
     }
+    // TreeView.reveal also opens its view when supported by the host. Do not
+    // make inventory scanning depend on a host-specific command being present.
+    void viewOpened;
     try{
       for(const pkg of list){
         await treeView.reveal(packageNode(pkg),{
