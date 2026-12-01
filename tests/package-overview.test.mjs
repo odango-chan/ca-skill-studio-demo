@@ -193,7 +193,7 @@ test('restored Workspace startup opens the exact Package Explorer view and revea
       registered++;
       assert.equal(id,'skillStudio.packages');
       assert.ok(treeDataProvider);
-      return {async reveal(item,options){revealed.push({label:item.label,options});events.push('reveal:'+item.label);await treeDataProvider.getChildren();},dispose(){}};
+      return {async reveal(item,options){revealed.push({label:item.label,options});events.push('reveal:'+item.label);await treeDataProvider.getChildren({kind:'section',section:'skills'});},dispose(){}};
     }},
     commands:{
       registerCommand(id,fn){commands.set(id,fn);return noop();},
@@ -249,7 +249,14 @@ test('restored Package Explorer activates the Explorer container before retrying
           revealCalls++;
           // First activation races Theia's persisted layout restore; opening
           // the parent Explorer container on a later retry attaches the TreeWidget.
-          if(explorerAttempts>=2)await treeDataProvider.getChildren();
+          if(explorerAttempts>=1){
+            // Root and Dependencies reads are not proof that Skills children
+            // have been loaded; the retry gate must wait for the Skills section.
+            await treeDataProvider.getChildren();
+            await treeDataProvider.getChildren({kind:'section',section:'dependencies'});
+          }
+          if(explorerAttempts>=2)
+            await treeDataProvider.getChildren({kind:'section',section:'skills'});
         },
         dispose(){}
       };
@@ -266,6 +273,7 @@ test('restored Package Explorer activates the Explorer container before retrying
   assert.ok(explorerAttempts>=2,'a hidden restored view must reactivate its parent Explorer container on retry');
   assert.ok(revealCalls>=6,'the restored TreeView must receive a second reveal attempt');
   assert.ok(diagnostics.treeReads>0,'the restored TreeDataProvider must be queried');
+  assert.ok(diagnostics.skillsSectionReads>0,'root/dependency reads must not satisfy the Skills restore gate');
   assert.ok(diagnostics.initialRevealAttempts>=2);
   assert.equal(diagnostics.lastRevealSucceeded,true);
 });
@@ -293,7 +301,7 @@ test('Explorer container activation still exposes the provider when no TreeView 
       registerCommand(id,fn){commands.set(id,fn);return noop();},
       async executeCommand(id){
         executedCommands.push(id);
-        if(id==='workbench.files.action.focusFilesExplorer'){await vscode.window.provider.getChildren();providerReads++;}
+        if(id==='workbench.files.action.focusFilesExplorer'){await vscode.window.provider.getChildren({kind:'section',section:'skills'});providerReads++;}
       }
     }
   };
@@ -308,6 +316,7 @@ test('Explorer container activation still exposes the provider when no TreeView 
   assert.ok(executedCommands.includes('workbench.view.explorer'));
   assert.ok(executedCommands.includes('skillStudio.packages.open'));
   assert.ok(diagnostics.treeReads>0);
+  assert.ok(diagnostics.skillsSectionReads>0);
 });
 test('C4 registers Package Explorer and renders Skills under the unified tree',async()=>{
   const treeProviders=new Map(),commands=new Map();
