@@ -1,12 +1,12 @@
 # Theia 工作台迁移记录
 
-**Status: Historical migration record · Current architecture: [ADR-0003](../decisions/0003-native-workbench-and-markdown.md) + [ADR-0004](../decisions/0004-package-first-workspace.md) · Classic retired by PR #186**
+**Status: Historical migration record · Current fixed Source / Preview layout: [ADR-0005](../decisions/0005-fixed-source-preview-workbench.md); native Explorer / Package ownership: [ADR-0003](../decisions/0003-native-workbench-and-markdown.md) + [ADR-0004](../decisions/0004-package-first-workspace.md) · Classic retired by PR #186**
 
 本文件是历史迁移与实现边界记录，不是当前唯一架构规范。当前 Pages 仅发布 Theia browser-only；Classic 独立工作台、Classic fallback 和 `/classic/` 发布路径均已退役。当前 Package Explorer 位于原生 Explorer 容器；Inspector 位于右侧 Secondary Sidebar，Data Flow 在 Inspector 内；Outline / Problems 使用宿主原生视图；Markdown 使用 pinned 原生 VS Code Markdown extension。独立 Evidence 视图已由 PR #170/#171 退役。当前工作台布局以 [ADR-0005](../decisions/0005-fixed-source-preview-workbench.md) 为准。
 
 早期阶段跟踪 [#93](https://github.com/odango-chan/ca-skill-studio-demo/issues/93) 与 parity 跟踪 [#95](https://github.com/odango-chan/ca-skill-studio-demo/issues/95) 已关闭；当前 LSP 收尾见 [#160](https://github.com/odango-chan/ca-skill-studio-demo/issues/160)，Theia 代码清理见 [#176](https://github.com/odango-chan/ca-skill-studio-demo/issues/176)。Inspector Node authoring 见 [PR #96](https://github.com/odango-chan/ca-skill-studio-demo/pull/96)；Phase Input Binding 见 [PR #97](https://github.com/odango-chan/ca-skill-studio-demo/pull/97)；Node insert/delete 见 [PR #98](https://github.com/odango-chan/ca-skill-studio-demo/pull/98)；Phase Verify 受限编辑见 [PR #99](https://github.com/odango-chan/ca-skill-studio-demo/pull/99)；画布工具栏与 Root 路径筛选见 [PR #106](https://github.com/odango-chan/ca-skill-studio-demo/pull/106)；命名 Step / Verify 生命周期见 [PR #108](https://github.com/odango-chan/ca-skill-studio-demo/pull/108)；只读 Producer/Consumer Data Flow 见已合并的 [PR #111](https://github.com/odango-chan/ca-skill-studio-demo/pull/111)（merge `50eb16d5`）；Package ZIP export 见已合并的 [PR #114](https://github.com/odango-chan/ca-skill-studio-demo/pull/114)（merge `1401530b`）。
 
-| 能力 | Classic | Theia 第一阶段 | 共享实现 / 剩余缺口 |
+| 能力 | Classic（历史，已退役） | Theia 第一阶段（历史迁移快照，现状以 ADR-0005 和当前代码为准） | 当时的共享实现 / 剩余缺口（历史记录） |
 |---|---|---|---|
 | Procedure / Child 导航、Node Focus | 完整 | 已有 | workspace、node-focus-graph、React Flow / ELK |
 | 文件默认打开 | 自有文件导航 | 原生 CustomEditor default association | 仅 assurance/procedure.yaml；其他 YAML 保持原生文本；用户自行配置的编辑器关联优先 |
