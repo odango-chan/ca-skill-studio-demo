@@ -884,12 +884,12 @@ try{
   if(requireEditor&&expectNativeAiSidebar){
     const studioNavigation=await evalJS(`(()=>({
       modeSwitch:!!document.querySelector('[aria-label="Skill Studio mode"]'),
-      aiChatLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),
+      duplicateLauncher:!!document.getElementById('skill-studio-ai-chat-launcher'),
       groups:window.__skillStudioFixedEditorLayout?.().tabBarCount
     }))()`);
-    if(studioNavigation.modeSwitch || !studioNavigation.aiChatLauncher || studioNavigation.groups!==1)
-      throw Error("Skill Studio must keep one native Source workspace and expose AI through the sidebar, without a top-level mode switch: "+JSON.stringify(studioNavigation));
-    console.log("STUDIO_SINGLE_WORKSPACE_AI_SIDEBAR_CHROMIUM_PASS",JSON.stringify(studioNavigation));
+    if(studioNavigation.modeSwitch || studioNavigation.duplicateLauncher || studioNavigation.groups!==1)
+      throw Error("Skill Studio must keep one native Source workspace and use the native sidebar Chat without a duplicate top launcher or mode switch: "+JSON.stringify(studioNavigation));
+    console.log("STUDIO_SINGLE_WORKSPACE_NATIVE_CHAT_NO_DUPLICATE_LAUNCHER_CHROMIUM_PASS",JSON.stringify(studioNavigation));
   }
   const afterImport=await evalJS(`(async()=>{
     const names=[];let opfsError=null;
