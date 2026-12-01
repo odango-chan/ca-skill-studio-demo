@@ -172,7 +172,7 @@ test('Compiler project Package Overview scans only skills, never lib or output',
   assert.equal(scan.packages[0].corePresent,3);
 });
 
-test('Explicit example import can reveal both Packages without opening the view at startup',async()=>{
+test('restored Workspace startup reveals discovered Packages without stealing editor focus',async()=>{
   const commands=new Map(),revealed=[];
   let registered=0;
   class Emitter{constructor(){this.event=()=>{};}fire(){}dispose(){}}
@@ -200,13 +200,16 @@ test('Explicit example import can reveal both Packages without opening the view 
   const context={subscriptions:[]};
   const view=registerPackageOverview(vscode,context);
   assert.equal(registered,1);
-  assert.equal(revealed.length,0,'registration must not steal focus');
-  assert.equal(await view.revealPackages(),true);
+  await view.refresh();
   assert.deepEqual(revealed.map(item=>item.label),[
     'establish-pdu-session','establish-pdu-session-mas','nested'
   ]);
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
+  const beforeExplicitReveal=revealed.length;
+  assert.equal(await view.revealPackages(),true);
+  assert.equal(revealed.length,beforeExplicitReveal+3,
+    'explicit Example import can still reveal every Package after startup');
 });
 
 test('C4 registers Package Explorer and renders Skills under the unified tree',async()=>{

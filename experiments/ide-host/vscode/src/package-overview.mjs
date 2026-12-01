@@ -350,6 +350,32 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   const treeRegistration = treeView ?? vscode.window.registerTreeDataProvider(
     'skillStudio.packages',provider);
   context.subscriptions.push(emitter,treeRegistration);
+  let initialRevealStarted=false;
+  let initialRevealPromise=null;
+  async function revealTreePackages(list){
+    if(!treeView?.reveal||!list.length)return false;
+    for(const pkg of list){
+      await treeView.reveal(packageNode(pkg),{
+        expand:1,focus:false,select:false
+      });
+    }
+    return true;
+  }
+  async function revealInitialPackages(list){
+    if(initialRevealStarted)return initialRevealPromise??false;
+    if(!treeView?.reveal||!list.length)return false;
+    initialRevealStarted=true;
+    initialRevealPromise=(async()=>{
+      try{return await revealTreePackages(list);}
+      catch(error){
+        initialRevealStarted=false;
+        console.warn("SKILL Package Explorer initial reveal failed:",
+          String(error?.message??error));
+        return false;
+      }finally{initialRevealPromise=null;}
+    })();
+    return initialRevealPromise;
+  }
   async function refresh() {
     const ticket = ++generation;
     try {
@@ -437,6 +463,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         :inventory.scannedFiles+' 个文件 · 仅清点，不做语义校验';
       notifyPackagesChanged(packages);
       fire();
+      await revealInitialPackages(packages);
       return packages;
     } catch(error) {
       if (ticket !== generation) return packages;
@@ -513,13 +540,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   if(artifactChanged)context.subscriptions.push(artifactChanged);
   async function revealPackages(){
     const list=await refresh();
-    if(!treeView?.reveal)return false;
-    for(const pkg of list){
-      await treeView.reveal(packageNode(pkg),{
-        expand:1,focus:false,select:false
-      });
-    }
-    return list.length>0;
+    return revealTreePackages(list);
   }
   void refresh();
   function getDiagnostics(){

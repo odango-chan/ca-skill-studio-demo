@@ -1500,9 +1500,7 @@ try{
         k.prototype?.registerCommand&&k.prototype?.getCommand);
       const registry=c.get(key);
       const activation=await registry.executeCommand("skillStudio.showActivationDiagnostics");
-      const inventoryState=activation?.packageInventory?.state;
-      const inventory=inventoryState==="loading"||inventoryState===null
-        ?null:await registry.executeCommand("skillStudio.refreshPackages");
+      const inventory=activation?.packageInventory??null;
       const semantic=await registry.executeCommand("skillStudio.internal.semanticTokenDiagnostics");
       return {inventory,activation,semantic};
     })()`);
@@ -1516,6 +1514,37 @@ try{
   // following gate can inspect the same evidence shape on both Theia hosts.
   if(!persistedEvidence?.inventory&&persistedEvidence?.activation?.packageInventory)
     persistedEvidence.inventory=persistedEvidence.activation.packageInventory;
+  let persistedPackageExplorerUi=null;
+  const expectedPackageNames=(persistedEvidence.inventory?.packages??[]).map(item=>item.name);
+  for(let attempt=0;attempt<50;attempt++){
+    persistedPackageExplorerUi=await evalJS(`(()=>{
+      const expected=${JSON.stringify(expectedPackageNames)};
+      const nodes=[...document.querySelectorAll('.theia-TreeNode')];
+      const packageNodes=expected.map(name=>{
+        const matches=nodes.filter(node=>{
+          const text=(node.innerText??node.textContent??'').trim();
+          return text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
+        });
+        return {name,visible:matches.some(node=>node.getClientRects().length>0),
+          matches:matches.length};
+      });
+      const header=[...document.querySelectorAll('.theia-view-container-part-header,.theia-header')]
+        .find(node=>(node.innerText??node.textContent??'').trim()==='Package Explorer');
+      const headerRect=header?.getBoundingClientRect();
+      return {headerFound:!!header,
+        headerVisible:!!headerRect&&headerRect.width>0&&headerRect.height>0,
+        treeNodeCount:nodes.length,
+        packageNodes,
+        visiblePackageNames:packageNodes.filter(item=>item.visible).map(item=>item.name)};
+    })()`);
+    if(persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
+    await sleep(100);
+  }
+  if(persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
+    throw Error("Package Explorer did not render all three Skills after same-profile reload: "+
+      JSON.stringify(persistedPackageExplorerUi));
+  console.log("STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM",
+    JSON.stringify(persistedPackageExplorerUi));
   if(persistedEvidence.inventory?.state!=="ready"||
      persistedEvidence.inventory?.packages?.length!==3||
      persistedEvidence.activation?.failures?.length||
