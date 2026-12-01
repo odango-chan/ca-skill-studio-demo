@@ -62,5 +62,5 @@ Canonical prose 用 `Draft / Proposed / Accepted / Deprecated`。WORK 的 Design
 
 ## Revision record
 
-- **2026-12-01 — Refreshed documentation baseline to deployed main `c168d80`.** Sections: current baseline and historical proposals. Reason: keep the governance map aligned with the current deployed product and AI Change Review / native Chat surfaces. Author: ChatGPT (GPT-6.2).
+- **2026-12-01 — Refreshed documentation baseline to main `fe56289`.** Sections: current baseline and historical proposals. Reason: align the governance map with current main after PR #306 while keeping the last verified Pages deployment (`f38054f`) distinct from the pending post-#306 deployment identity and retaining AI Change Review / native Chat surfaces. Author: ChatGPT (GPT-6.2).
 - **2026-11-26 — Completed WORK history separation.** Sections: canonical path map and Current work / Issue / history. Reason: document the completed separation between current status and historical evidence under #285. Author: ChatGPT (GPT-6.2).
