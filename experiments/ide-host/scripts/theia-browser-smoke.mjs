@@ -1538,8 +1538,13 @@ try{
       const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
       const packageNodes=expected.map(name=>{
         const matches=nodes.filter(node=>{
-          const text=(node.innerText??node.textContent??'').trim();
-          return text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
+          // Theia renders the stable TreeItem.id on the caption segment;
+          // row text is not consistently exposed through innerText.
+          const segment=node.querySelector('.theia-TreeNodeSegment');
+          const rowId=segment?.id??node.querySelector('[data-node-id]')?.getAttribute('data-node-id')??'';
+          const text=(segment?.innerText??segment?.textContent??node.innerText??node.textContent??'').trim();
+          return rowId.endsWith('/'+name)||text===name||
+            text.startsWith(name+'\\n')||text.startsWith(name+' ·');
         });
         return {name,visible:matches.some(node=>{
           const r=node.getBoundingClientRect();
