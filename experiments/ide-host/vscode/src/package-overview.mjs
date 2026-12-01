@@ -350,6 +350,54 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   const treeRegistration = treeView ?? vscode.window.registerTreeDataProvider(
     'skillStudio.packages',provider);
   context.subscriptions.push(emitter,treeRegistration);
+  let initialRevealStarted=false;
+  let initialRevealPromise=null;
+  async function revealTreePackages(list){
+    if(!treeView?.reveal||!list.length)return false;
+    // A restored Theia profile may remember the Package Explorer view itself
+    // as collapsed. Use Theia's per-view .open command: unlike
+    // workbench.view.explorer (which toggles the whole Explorer container),
+    // this idempotently opens this exact view without closing an already-open
+    // Explorer. Then reveal package rows and return focus to the Source editor.
+    for(const command of [
+      'skillStudio.packages.open',
+      'skillStudio.packages.focus'
+    ]){
+      try{
+        await vscode.commands.executeCommand(command);
+        break;
+      }catch{/* Native VS Code falls through to TreeView.reveal below. */}
+    }
+    // TreeView.reveal opens its view when it is not already visible. This
+    // preserves native VS Code behavior without using Theia's toggling
+    // workbench.view.explorer command as a fallback.
+    try{
+      for(const pkg of list){
+        await treeView.reveal(packageNode(pkg),{
+          expand:1,focus:false,select:false
+        });
+      }
+      return true;
+    }finally{
+      try{await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');}
+      catch{}
+    }
+  }
+  async function revealInitialPackages(list){
+    if(initialRevealStarted)return initialRevealPromise??false;
+    if(!treeView?.reveal||!list.length)return false;
+    initialRevealStarted=true;
+    initialRevealPromise=(async()=>{
+      try{return await revealTreePackages(list);}
+      catch(error){
+        initialRevealStarted=false;
+        console.warn("SKILL Package Explorer initial reveal failed:",
+          String(error?.message??error));
+        return false;
+      }finally{initialRevealPromise=null;}
+    })();
+    return initialRevealPromise;
+  }
   async function refresh() {
     const ticket = ++generation;
     try {
@@ -437,6 +485,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         :inventory.scannedFiles+' 个文件 · 仅清点，不做语义校验';
       notifyPackagesChanged(packages);
       fire();
+      await revealInitialPackages(packages);
       return packages;
     } catch(error) {
       if (ticket !== generation) return packages;
@@ -513,13 +562,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
   if(artifactChanged)context.subscriptions.push(artifactChanged);
   async function revealPackages(){
     const list=await refresh();
-    if(!treeView?.reveal)return false;
-    for(const pkg of list){
-      await treeView.reveal(packageNode(pkg),{
-        expand:1,focus:false,select:false
-      });
-    }
-    return list.length>0;
+    return revealTreePackages(list);
   }
   void refresh();
   function getDiagnostics(){

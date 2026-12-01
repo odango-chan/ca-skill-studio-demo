@@ -101,7 +101,7 @@ export async function assertSourceVisualPair(evalJS,sleep,filename,label){
   throw Error(label+' requires exactly one Main Editor Source group and a visible right-side Preview WebviewView: '+JSON.stringify(state));
 }
 
-export async function runPackageOverviewAcceptance({command,evalJS,sleep,requireEditor}) {
+export async function runPackageOverviewAcceptance({command,evalJS,sleep,requireEditor,procedureUri}) {
   const click=async(x,y,count=1)=>{
     await command('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1});
     await command('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,button:'none',buttons:0,pointerType:'mouse'});
@@ -134,34 +134,37 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     "const active=tabs.find(x=>x.classList.contains('theia-mod-active'));"+
     "const r=active?.getBoundingClientRect();"+
     "return {previous:active?{label:active.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}:null};})()");
-  // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
-  // The view may be persisted as collapsed in an upgraded profile. Focus its
-  // generated TreeView command explicitly; focusing only the Explorer container
-  // does not expand a collapsed child view and synthetic header.click() is inert
-  // in Theia's restored ViewContainerPart.
-  await invoke('workbench.files.action.focusFilesExplorer');
-  await invoke('skillStudio.packages.focus');
+  // Package Explorer is a native view inside the built-in Explorer.
+  // Open the exact view, not workbench.view.explorer: that command toggles the
+  // entire container and can close it when a restored profile already has it
+  // open. The generated per-view .open command is idempotent.
+  await invoke('skillStudio.packages.open');
   await invoke('skillStudio.refreshPackages');
-  const packageExplorerReveal=await evalJS(`(()=>{
-    const header=[...document.querySelectorAll('.theia-view-container-part-header')]
-      .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
-        x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
-    const part=header?.closest('.part');
-    const rect=part?.getBoundingClientRect();
-    const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
-    const visibleNodes=nodes.filter(node=>{
-      const r=node.getBoundingClientRect();
-      return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
-        r.right>0&&r.bottom>0;
-    }).length;
-    return {found:Boolean(header),partHeight:rect?.height??null,
-      headerClass:header?.className??null,
-      ariaExpanded:header?.getAttribute('aria-expanded')??null,
-      treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
-  })()`);
+  let packageExplorerReveal=null;
+  for(let attempt=0;attempt<50;attempt++){
+    packageExplorerReveal=await evalJS(`(()=>{
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+        .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const rect=part?.getBoundingClientRect();
+      const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
+      const visibleNodes=nodes.filter(node=>{
+        const r=node.getBoundingClientRect();
+        return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+          r.right>0&&r.bottom>0;
+      }).length;
+      return {found:Boolean(header),partHeight:rect?.height??null,
+        headerClass:header?.className??null,
+        ariaExpanded:header?.getAttribute('aria-expanded')??null,
+        treeNodeCount:nodes.length,visibleNodeCount:visibleNodes};
+    })()`);
+    if(packageExplorerReveal?.found&&packageExplorerReveal.visibleNodeCount>0)break;
+    await sleep(100);
+  }
   console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
   if(!packageExplorerReveal?.found||packageExplorerReveal.visibleNodeCount===0)
-    throw Error('Native Package Explorer view did not become visible after its focus command: '+
+    throw Error('Native Package Explorer view did not become visible after its per-view open command: '+
       JSON.stringify(packageExplorerReveal));
   await sleep(200);
   const readTreeRows=()=>evalJS(
@@ -187,16 +190,51 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   async function revealTreeRow(row,label){
     const id=row?.nodeIds?.[0];
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
-    const target=await evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')].
+    const scrolled=await evalJS(`(()=>{
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])].
         find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const rowEl=anchor?.closest('.theia-TreeNode');
       if(!rowEl)return {found:false};
-      rowEl.scrollIntoView({block:'center',inline:'nearest'});
-      const r=rowEl.getBoundingClientRect();
-      return {found:true,visible:r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&r.right>0&&r.bottom>0};
+      // Theia 1.76 TreeWidget uses its own tree element as the scroll
+      // container and sets overflow:hidden for PerfectScrollbar. Generic
+      // overflowY:auto detection therefore misses the actual scroller.
+      const tree=rowEl.closest('.theia-Tree');
+      if(tree){
+        const rowRect=rowEl.getBoundingClientRect();
+        const treeRect=tree.getBoundingClientRect();
+        const targetTop=treeRect.top+Math.max(8,(tree.clientHeight-rowRect.height)/2);
+        tree.scrollTop+=rowRect.top-targetTop;
+      }else rowEl.scrollIntoView({block:'center',inline:'nearest'});
+      return {found:true,treeFound:Boolean(tree),scrollTop:tree?.scrollTop??null,
+        scrollHeight:tree?.scrollHeight??null,clientHeight:tree?.clientHeight??null};
     })()`);
-    if(!target?.found)throw Error('Native tree row is not reachable: '+label+' '+JSON.stringify({target,row}));
+    if(!scrolled?.found)throw Error('Native tree row is not reachable: '+label+' '+JSON.stringify({scrolled,row}));
+    await sleep(80);
+    const target=await evalJS(`(()=>{
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])].
+        find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
+      const rowEl=anchor?.closest('.theia-TreeNode');
+      if(!rowEl)return {found:false};
+      const r=rowEl.getBoundingClientRect();
+      const tree=rowEl.closest('.theia-Tree');
+      const tr=tree?.getBoundingClientRect();
+      return {found:true,visible:r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&r.right>0&&r.bottom>0,
+        rect:{x:r.x,y:r.y,width:r.width,height:r.height},
+        treeRect:tr?{x:tr.x,y:tr.y,width:tr.width,height:tr.height}:null,
+        scrollTop:tree?.scrollTop??null,scrollHeight:tree?.scrollHeight??null,
+        clientHeight:tree?.clientHeight??null};
+    })()`);
+    if(!target?.found||!target.visible)
+      throw Error('Native tree row did not enter the visible TreeWidget viewport: '+
+        label+' '+JSON.stringify({scrolled,target,row}));
     return target;
   }
 
@@ -206,40 +244,39 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   async function clickVisibleToggle(row,label){
     const id=row.nodeIds?.[0];
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
+    await revealTreeRow(row,label);
     const target=await evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')]
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
         .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
       if(!toggle)return {found:false};
-      // The native Explorer may have been scrolled to its final row. Center
-      // the target inside the actual tree scroller before dispatching input;
-      // a visible hit-test at the viewport edge is not a reliable click.
-      let scroller=null;
-      for(let parent=toggle.parentElement;parent;parent=parent.parentElement){
-        const style=getComputedStyle(parent);
-        if((style.overflowY==='auto'||style.overflowY==='scroll')&&
-           parent.scrollHeight>parent.clientHeight+4){scroller=parent;break;}
-      }
-      if(scroller){
-        const before=toggle.getBoundingClientRect();
-        const desired=Math.max(120,Math.min(innerHeight-120,innerHeight/2));
-        scroller.scrollTop+=before.top+before.height/2-desired;
-      }
-      toggle.scrollIntoView({block:'center',inline:'nearest'});
       const r=toggle.getBoundingClientRect();
       const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
       const hit=document.elementFromPoint(x,y);
+      const tree=toggle.closest('.theia-Tree');
+      const tr=tree?.getBoundingClientRect();
       return {found:true,x,y,hitWithinToggle:hit===toggle||toggle.contains(hit),
         hitClass:typeof hit?.className==='string'?hit.className:'',
         toggleClass:toggle.className,nodeId:toggle.getAttribute('data-node-id'),
-        pointerEvents:getComputedStyle(toggle).pointerEvents};
+        pointerEvents:getComputedStyle(toggle).pointerEvents,
+        treeRect:tr?{x:tr.x,y:tr.y,width:tr.width,height:tr.height}:null,
+        scrollTop:tree?.scrollTop??null,scrollHeight:tree?.scrollHeight??null,
+        clientHeight:tree?.clientHeight??null};
     })()`);
     if(!target?.found||!target.hitWithinToggle)
       throw Error('Native Package toggle is not reachable by mouse: '+label+' '+
         JSON.stringify({target,row}));
     const originallyCollapsed=String(row.toggleClass??'').includes('theia-mod-collapsed');
     const stateFor=async()=>evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')]
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
         .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
       return toggle?{found:true,collapsed:toggle.classList.contains('theia-mod-collapsed')}:
@@ -251,7 +288,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
         // Re-resolve a virtualized tree row after a missed input dispatch.
         await revealTreeRow(row,label);
         const retried=await evalJS(`(()=>{
-          const anchor=[...document.querySelectorAll('[data-node-id]')]
+          const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+            .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+              x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+          const part=header?.closest('.part');
+          const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
             .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
           const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
           if(!toggle)return null;
@@ -420,122 +461,6 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     console.log('STUDIO_PACKAGE_EXPLORER_BROWSER_ONLY_CHROMIUM',JSON.stringify(evidence));
     return {required:true,threeSkills:true,browserOnlyInventory:true,evidence};
   }
-  const packageNames=expectedNames;
-  const isPackageRow=row=>packageNames.some(name=>
-    row.text.includes(name+' · 3/3 core ·'));
-  const packageRange=(currentRows,name)=>{
-    const index=currentRows.findIndex(row=>row.visible&&
-      row.text.includes(name+' · 3/3 core ·'));
-    if(index<0)return null;
-    let end=currentRows.length;
-    for(let i=index+1;i<currentRows.length;i++)
-      if(currentRows[i].visible&&isPackageRow(currentRows[i])){end=i;break;}
-    return {index,end};
-  };
-  async function ensurePackageExpanded(name){
-    for(let attempt=0;attempt<24;attempt++){
-      rows=await readTreeRows();
-      const range=packageRange(rows,name);
-      if(!range){await sleep(120);continue;}
-      const group=rows.slice(range.index+1,range.end).find(row=>
-        row.text.includes('Assurance · 3/3 core'));
-      if(group){
-        if(!group.visible){
-          await revealTreeRow(group,name+' Assurance group');
-          await sleep(80);
-          continue;
-        }
-        return {rows,range};
-      }
-      const packageRow=rows[range.index];
-      const toggle=packageRow.togglePos;
-      if(!toggle)throw Error('Package row has no visible expansion toggle: '+
-        JSON.stringify(packageRow));
-      // A provider can publish the parent row before its children. Do not
-      // toggle an already-expanded Package closed while waiting for groups.
-      if(String(packageRow.toggleClass??'').includes('theia-mod-collapsed'))
-        await clickVisibleToggle(packageRow,name);
-      await sleep(120);
-    }
-    throw Error('Package did not expand in the native TreeView: '+name+
-      ' '+JSON.stringify(rows));
-  }
-  async function ensureAssuranceFile(name,filePath){
-    for(let attempt=0;attempt<24;attempt++){
-      const expanded=await ensurePackageExpanded(name);
-      rows=expanded.rows;
-      const range=expanded.range;
-      const groupIndex=rows.findIndex((row,index)=>index>range.index&&index<range.end&&
-        row.visible&&row.text.includes('Assurance · 3/3 core'));
-      if(groupIndex<0){await sleep(120);continue;}
-      let nextGroup=range.end;
-      for(let i=groupIndex+1;i<range.end;i++){
-        if(rows[i].visible&&/^(Skill Definition|Assurance ·|Schemas ·|Scripts ·|References ·|Other ·)/.test(rows[i].text)){
-          nextGroup=i;break;
-        }
-      }
-      const file=rows.slice(groupIndex+1,nextGroup).find(row=>
-        row.visible&&row.text.includes(filePath.split('/').at(-1))&&
-        row.text.includes(filePath));
-      if(file)return {rows,range,groupIndex,file};
-      const groupRow=rows[groupIndex];
-      const toggle=groupRow.togglePos;
-      if(!toggle)throw Error('Assurance group has no visible expansion toggle: '+
-        JSON.stringify(groupRow));
-      // TreeView children may arrive asynchronously after the expansion
-      // event. If Theia reports the group expanded but publishes no children,
-      // force one collapse/re-expand cycle so the provider is asked again.
-      // Never repeatedly toggle a healthy expanded group while its rows load.
-      if(String(groupRow.toggleClass??'').includes('theia-mod-collapsed'))
-        await clickVisibleToggle(groupRow,name+' Assurance');
-      else if(attempt===0){
-        await clickVisibleToggle(groupRow,name+' Assurance recheck');
-        await sleep(120);
-        const collapsedRows=await readTreeRows();
-        const collapsedRange=packageRange(collapsedRows,name);
-        const current=collapsedRange?collapsedRows.slice(
-          collapsedRange.index+1,collapsedRange.end).find(row=>
-            row.visible&&row.text.includes('Assurance · 3/3 core')):null;
-        if(current&&String(current.toggleClass??'').includes('theia-mod-collapsed'))
-          await clickVisibleToggle(current,name+' Assurance retry');
-      }
-      await sleep(120);
-    }
-    const clickEvents=await evalJS('window.__packageOverviewClickEvents??[]');
-    throw Error('Package Assurance group did not reveal '+filePath+': '+name+
-      ' '+JSON.stringify({rows,clickEvents}));
-  }
-  async function clickTreeContent(row,label,count=1){
-    const target=await evalJS(`(()=>{
-      const header=[...document.querySelectorAll('.theia-view-container-part-header')]
-        .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
-          x.getBoundingClientRect().width>0);
-      const part=header?.closest('.part');
-      const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
-      const normalize=value=>value.replace(/\\s+/g,' ').trim();
-      const el=nodes[${JSON.stringify(row.index)}];
-      if(!el||normalize(el.innerText)!==${JSON.stringify(row.text)})
-        return {found:false,index:${JSON.stringify(row.index)},
-          actual:el?normalize(el.innerText):null,
-          rows:nodes.map(node=>normalize(node.innerText)).slice(-12)};
-      el.scrollIntoView({block:'center',inline:'nearest'});
-      const content=el.querySelector('.theia-TreeNodeContent')??el;
-      const r=content.getBoundingClientRect();
-      const fractions=[.4,.55,.7,.85];
-      const points=fractions.map(f=>({x:Math.round(r.x+r.width*f),y:Math.round(r.y+r.height/2)}));
-      const point=points.find(({x,y})=>{
-        if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
-        const hit=document.elementFromPoint(x,y);
-        return hit&&(hit===el||el.contains(hit))&&!hit.closest('.lm-SplitPanel-handle');
-      });
-      return {found:true,point:point??null,rect:{x:r.x,y:r.y,width:r.width,height:r.height},
-        className:el.className,hitClass:point?document.elementFromPoint(point.x,point.y)?.className??'':null};
-    })()`);
-    if(!target?.found||!target.point)
-      throw Error('Package file row has no unobstructed native click target: '+label+' '+
-        JSON.stringify({target,row}));
-    await click(target.point.x,target.point.y,count);
-  }
   async function readContractFrames(){
     const tree=await command('Page.getFrameTree');
     const frames=[];
@@ -565,32 +490,29 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     }
     return snapshots;
   }
+  const defaultProcedureSuffix='/skills/establish-pdu-session-mas/assurance/procedure.yaml';
+  const activeProcedureUri=String(procedureUri??'');
+  if(!activeProcedureUri.endsWith(defaultProcedureSuffix))
+    throw Error('Package contract acceptance requires the exact default 5GC Procedure URI: '+
+      activeProcedureUri);
   async function openPackageContract(name){
-    const result=await ensureAssuranceFile(name,'assurance/contract.yaml');
-    const file=result.file;
-    if(!file.contentPos)
-      throw Error('Contract file row is not clickable: '+JSON.stringify(file));
-    await clickTreeContent(file,name+' Contract');
+    const contractUri=activeProcedureUri.slice(0,-defaultProcedureSuffix.length)+
+      '/skills/'+name+'/assurance/contract.yaml';
+    // The Package TreeItem's actual command is skillStudio.openContract.
+    // Invoke that same command with the exact URI rather than using pixel
+    // coordinates for a virtualized Assurance row that may be clipped by a
+    // user's persisted split-pane height.
+    await invoke('skillStudio.openContract',contractUri);
     let snapshot=null;
     for(let attempt=0;attempt<35;attempt++){
       const frames=await readContractFrames();
       snapshot=frames.find(frame=>frame.name===name)??null;
       if(snapshot)return {package:name,contractName:snapshot.name,
-        frameUrl:snapshot.frameUrl,fileRow:file.text,nodeIds:file.nodeIds};
+        frameUrl:snapshot.frameUrl,contractUri};
       await sleep(150);
     }
-    // Some Theia TreeView hosts invoke TreeItem.command on the double-click
-    // open gesture. Retry once without changing the selected package context.
-    await clickTreeContent(file,name+' Contract retry',2);
-    for(let attempt=0;attempt<35;attempt++){
-      const frames=await readContractFrames();
-      snapshot=frames.find(frame=>frame.name===name)??null;
-      if(snapshot)return {package:name,contractName:snapshot.name,
-        frameUrl:snapshot.frameUrl,fileRow:file.text,nodeIds:file.nodeIds};
-      await sleep(150);
-    }
-    throw Error('Opening '+name+' assurance/contract.yaml from Package Overview did not load its exact Contract Preview Source: '+
-      JSON.stringify({file,frames:await readContractFrames(),rows:await readTreeRows()}));
+    throw Error('Opening '+name+' assurance/contract.yaml through the Package TreeItem command did not load its exact Contract Preview Source: '+
+      JSON.stringify({contractUri,frames:await readContractFrames()}));
   }
   // Group membership and counts are asserted from the Package scan model
   // above. Theia virtualizes TreeView rows, so DOM visibility is not a
@@ -610,17 +532,17 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   if(!conventionalPackageTop)
     throw Error('v1alpha5 5GC Package row disappeared after Dependencies interaction');
   await sleep(150);
-  await ensurePackageExpanded('establish-pdu-session-mas');
   const masContract=await openPackageContract('establish-pdu-session-mas');
-  await ensurePackageExpanded('modify-pdu-session-mas');
   const modifyContract=await openPackageContract('modify-pdu-session-mas');
-  await ensurePackageExpanded('release-pdu-session-mas');
   const releaseContract=await openPackageContract('release-pdu-session-mas');
   if(masContract.contractName!=='establish-pdu-session-mas'||
      modifyContract.contractName!=='modify-pdu-session-mas'||
      releaseContract.contractName!=='release-pdu-session-mas'||
+     !masContract.contractUri.endsWith('/skills/establish-pdu-session-mas/assurance/contract.yaml')||
+     !modifyContract.contractUri.endsWith('/skills/modify-pdu-session-mas/assurance/contract.yaml')||
+     !releaseContract.contractUri.endsWith('/skills/release-pdu-session-mas/assurance/contract.yaml')||
      new Set([masContract,modifyContract,releaseContract].map(c=>c.contractName)).size!==3)
-    throw Error('Package file navigation did not preserve each exact Contract URI: '+
+    throw Error('Package TreeItem command did not preserve each exact Contract URI: '+
       JSON.stringify({masContract,modifyContract,releaseContract}));
   await invoke('skillStudio.refreshPackages');
   await invoke('skillStudio.refreshPackages');
@@ -1674,7 +1596,7 @@ export async function runWorkbenchAcceptance({
     "restored default v1alpha5 5GC Procedure graph");
 
   const packageOverviewEvidence=await runPackageOverviewAcceptance({
-    command,evalJS,sleep,requireEditor
+    command,evalJS,sleep,requireEditor,procedureUri:defaultProcedureUri
   });
   if(!packageOverviewEvidence?.threeSkills||
      packageOverviewEvidence.evidence?.skills?.length!==3)

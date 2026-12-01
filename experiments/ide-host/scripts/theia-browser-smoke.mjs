@@ -18,6 +18,7 @@ const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
 const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
+const requirePackageExplorerVisible=process.env.THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE==="1";
 const expectNativeAiSidebar=process.env.THEIA_EXPECT_NATIVE_AI_SIDEBAR!=="0";
 const skipBackendOnlyAiAuthoringAcceptance=
   process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
@@ -1074,18 +1075,23 @@ try{
     }
     return result;
   };
+  const isRenderedDefaultGraphFrame=item=>
+    item.view?.procedureRoot&&
+    item.view.procedureValue==="establish-pdu-session-mas"&&
+    item.view.graphNodes>0;
   let webviewFrames=await readWebviewFrames();
-  let defaultGraphFrame=webviewFrames.find(item=>
-    item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+  // The Preview Webview can expose its document root before React Flow has
+  // mounted the graph. Keep polling until actual graph nodes are present;
+  // stopping at procedureRoot alone creates a timing race on profile restore.
+  let defaultGraphFrame=webviewFrames.find(isRenderedDefaultGraphFrame);
   for(let attempt=0;requireEditor&&!defaultGraphFrame&&attempt<120;attempt++){
     await sleep(200);
     webviewFrames=await readWebviewFrames();
-    defaultGraphFrame=webviewFrames.find(item=>
-      item.view?.procedureRoot&&item.view.procedureValue==="establish-pdu-session-mas");
+    defaultGraphFrame=webviewFrames.find(isRenderedDefaultGraphFrame);
   }
   const defaultWebviewView=defaultGraphFrame?.view??null;
-  if(requireEditor&&(!defaultGraphFrame||!(defaultWebviewView?.graphNodes>0)))
-    throw Error("The default CA-SL Procedure did not render after waiting for its Preview Webview: "+
+  if(requireEditor&&!defaultGraphFrame)
+    throw Error("The default CA-SL Procedure did not render graph nodes after waiting for its Preview Webview: "+
       JSON.stringify({webviewFrames:webviewFrames.map(item=>({
         url:item.frame.url,error:item.error,view:item.view
       }))}));
@@ -1500,9 +1506,7 @@ try{
         k.prototype?.registerCommand&&k.prototype?.getCommand);
       const registry=c.get(key);
       const activation=await registry.executeCommand("skillStudio.showActivationDiagnostics");
-      const inventoryState=activation?.packageInventory?.state;
-      const inventory=inventoryState==="loading"||inventoryState===null
-        ?null:await registry.executeCommand("skillStudio.refreshPackages");
+      const inventory=activation?.packageInventory??null;
       const semantic=await registry.executeCommand("skillStudio.internal.semanticTokenDiagnostics");
       return {inventory,activation,semantic};
     })()`);
@@ -1516,6 +1520,39 @@ try{
   // following gate can inspect the same evidence shape on both Theia hosts.
   if(!persistedEvidence?.inventory&&persistedEvidence?.activation?.packageInventory)
     persistedEvidence.inventory=persistedEvidence.activation.packageInventory;
+  let persistedPackageExplorerUi=null;
+  const expectedPackageNames=(persistedEvidence.inventory?.packages??[]).map(item=>item.name);
+  for(let attempt=0;attempt<50;attempt++){
+    persistedPackageExplorerUi=await evalJS(`(()=>{
+      const expected=${JSON.stringify(expectedPackageNames)};
+      const nodes=[...document.querySelectorAll('.theia-TreeNode')];
+      const packageNodes=expected.map(name=>{
+        const matches=nodes.filter(node=>{
+          const text=(node.innerText??node.textContent??'').trim();
+          return text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
+        });
+        return {name,visible:matches.some(node=>node.getClientRects().length>0),
+          matches:matches.length};
+      });
+      const header=[...document.querySelectorAll('.theia-view-container-part-header,.theia-header')]
+        .find(node=>(node.innerText??node.textContent??'').trim()==='Package Explorer');
+      const headerRect=header?.getBoundingClientRect();
+      return {headerFound:!!header,
+        headerVisible:!!headerRect&&headerRect.width>0&&headerRect.height>0,
+        treeNodeCount:nodes.length,
+        packageNodes,
+        visiblePackageNames:packageNodes.filter(item=>item.visible).map(item=>item.name)};
+    })()`);
+    if(persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
+    await sleep(100);
+  }
+  if(requirePackageExplorerVisible&&persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
+    throw Error("Package Explorer did not render all three Skills after same-profile reload: "+
+      JSON.stringify(persistedPackageExplorerUi));
+  console.log(requirePackageExplorerVisible
+    ?"STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM"
+    :"STUDIO_PERSISTED_PACKAGE_EXPLORER_PROBE_CHROMIUM",
+    JSON.stringify(persistedPackageExplorerUi));
   if(persistedEvidence.inventory?.state!=="ready"||
      persistedEvidence.inventory?.packages?.length!==3||
      persistedEvidence.activation?.failures?.length||
