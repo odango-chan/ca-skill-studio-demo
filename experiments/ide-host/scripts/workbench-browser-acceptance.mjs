@@ -191,7 +191,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     const id=row?.nodeIds?.[0];
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
     const scrolled=await evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')].
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])].
         find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const rowEl=anchor?.closest('.theia-TreeNode');
       if(!rowEl)return {found:false};
@@ -211,7 +215,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     if(!scrolled?.found)throw Error('Native tree row is not reachable: '+label+' '+JSON.stringify({scrolled,row}));
     await sleep(80);
     const target=await evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')].
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])].
         find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const rowEl=anchor?.closest('.theia-TreeNode');
       if(!rowEl)return {found:false};
@@ -238,7 +246,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     if(!id)throw Error('Native tree row has no node ID: '+label+' '+JSON.stringify(row));
     await revealTreeRow(row,label);
     const target=await evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')]
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
         .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
       if(!toggle)return {found:false};
@@ -260,7 +272,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
         JSON.stringify({target,row}));
     const originallyCollapsed=String(row.toggleClass??'').includes('theia-mod-collapsed');
     const stateFor=async()=>evalJS(`(()=>{
-      const anchor=[...document.querySelectorAll('[data-node-id]')]
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')].
+        find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+          x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
         .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
       const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
       return toggle?{found:true,collapsed:toggle.classList.contains('theia-mod-collapsed')}:
@@ -272,7 +288,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
         // Re-resolve a virtualized tree row after a missed input dispatch.
         await revealTreeRow(row,label);
         const retried=await evalJS(`(()=>{
-          const anchor=[...document.querySelectorAll('[data-node-id]')]
+          const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+            .find(x=>x.textContent.trim().toLowerCase()==='package explorer'&&
+              x.getBoundingClientRect().width>0&&x.getBoundingClientRect().x>=0);
+          const part=header?.closest('.part');
+          const anchor=[...(part?.querySelectorAll('[data-node-id]')??[])]
             .find(el=>el.getAttribute('data-node-id')===${JSON.stringify(id)});
           const toggle=anchor?.closest('.theia-TreeNode')?.querySelector('.theia-ExpansionToggle');
           if(!toggle)return null;
