@@ -589,7 +589,8 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         treeViewVisible:typeof treeView?.visible==='boolean'?treeView.visible:null,
         initialRevealStarted,initialRevealPending:Boolean(initialRevealPromise),
         initialRevealAttempts,lastRevealSucceeded,lastRevealTreeReads,
-        explorerActivationAttempts,lastExplorerActivationSucceeded,\n        lastExplorerActivationResults,
+        explorerActivationAttempts,lastExplorerActivationSucceeded,
+        lastExplorerActivationResults,
         packages:result.map(pkg=>({
           name:pkg.name,relativeRoot:pkg.relativeRoot,
           fileCount:pkg.fileCount,corePresent:pkg.corePresent,
