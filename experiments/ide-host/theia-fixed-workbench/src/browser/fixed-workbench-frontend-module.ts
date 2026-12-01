@@ -88,7 +88,9 @@ function addPreviewNotice(app: FrontendApplication) {
     const previewNotice = document.getElementById('skill-studio-preview-warning');
     if (!previewNotice) return undefined;
     const control = new Widget({ node: document.createElement('div') });
-    control.id = 'skill-studio-preview-notice';
+    // Preserve the persisted Theia shell widget identity across profile upgrades.
+    // The widget now carries only the Preview notice; it no longer exposes Chat.
+    control.id = 'skill-studio-ai-chat-launcher';
     control.node.setAttribute('aria-label', 'Skill Studio Preview Notice');
     Object.assign(control.node.style, {
         display: 'flex', alignItems: 'center', padding: '3px 8px',
