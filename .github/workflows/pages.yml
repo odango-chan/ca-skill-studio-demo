@@ -149,6 +149,7 @@ jobs:
           THEIA_REQUIRE_WEBVIEW: "1"
           THEIA_REQUIRE_BROWSER_LSP: "1"
           THEIA_REQUIRE_COMPILER_WORKER: "1"
+          THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE: "1"
         run: node experiments/ide-host/scripts/theia-browser-smoke.mjs
       # Theia is the only supported online host. Publish no Classic fallback.
       - name: Compose Theia-only Pages release

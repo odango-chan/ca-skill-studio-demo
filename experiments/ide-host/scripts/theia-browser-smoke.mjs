@@ -18,6 +18,7 @@ const requireWebview=process.env.THEIA_REQUIRE_WEBVIEW==="1";
 const requireBrowserLsp=process.env.THEIA_REQUIRE_BROWSER_LSP==="1";
 const requireCompilerWorker=process.env.THEIA_REQUIRE_COMPILER_WORKER==="1";
 const expectRestoredProfile=process.env.THEIA_EXPECT_RESTORED_PROFILE==="1";
+const requirePackageExplorerVisible=process.env.THEIA_REQUIRE_PACKAGE_EXPLORER_VISIBLE==="1";
 const expectNativeAiSidebar=process.env.THEIA_EXPECT_NATIVE_AI_SIDEBAR!=="0";
 const skipBackendOnlyAiAuthoringAcceptance=
   process.env.THEIA_SKIP_BACKEND_ONLY_AI_AUTHORING_ACCEPTANCE==="1";
@@ -1540,10 +1541,12 @@ try{
     if(persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
     await sleep(100);
   }
-  if(persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
+  if(requirePackageExplorerVisible&&persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
     throw Error("Package Explorer did not render all three Skills after same-profile reload: "+
       JSON.stringify(persistedPackageExplorerUi));
-  console.log("STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM",
+  console.log(requirePackageExplorerVisible
+    ?"STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM"
+    :"STUDIO_PERSISTED_PACKAGE_EXPLORER_PROBE_CHROMIUM",
     JSON.stringify(persistedPackageExplorerUi));
   if(persistedEvidence.inventory?.state!=="ready"||
      persistedEvidence.inventory?.packages?.length!==3||
