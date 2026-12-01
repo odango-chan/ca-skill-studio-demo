@@ -221,7 +221,6 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
     onDidChangeTreeData:emitter.event,
     async getChildren(node) {
       treeReads++;
-      if(node?.kind==='section'&&node.section==='skills')skillsSectionReads++;
       const availability=getAvailability?.()??{state:"READY"};
       if(availability.state!=="READY"){
         packages=[];
@@ -239,6 +238,7 @@ export function registerPackageOverview(vscode,context,getActiveDocument=()=>nul
         node?.sourceSection==='artifacts'?'artifact':
         node?'other':'root';
       treeReadsByKind[readKind]=(treeReadsByKind[readKind]??0)+1;
+      if(node?.kind==='section'&&node.section==='skills')skillsSectionReads++;
       if(!node)return [skillsSection(),dependenciesSection(),artifactsSection()];
       if(node.kind==='section'){
         if(node.section==='skills')return skillsChildren();
