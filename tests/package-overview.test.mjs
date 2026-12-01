@@ -172,7 +172,7 @@ test('Compiler project Package Overview scans only skills, never lib or output',
   assert.equal(scan.packages[0].corePresent,3);
 });
 
-test('restored Workspace startup opens Package Explorer and reveals Packages without stealing Source focus',async()=>{
+test('restored Workspace startup opens the exact Package Explorer view and reveals Packages without stealing Source focus',async()=>{
   const commands=new Map(),revealed=[],events=[];
   let registered=0;
   class Emitter{constructor(){this.event=()=>{};}fire(){}dispose(){}}
@@ -210,7 +210,7 @@ test('restored Workspace startup opens Package Explorer and reveals Packages wit
   assert.ok(revealed.every(item=>item.options.expand===1&&
     item.options.focus===false&&item.options.select===false));
   assert.deepEqual(events.slice(0,5),[
-    'workbench.view.explorer',
+    'skillStudio.packages.open',
     'reveal:establish-pdu-session',
     'reveal:establish-pdu-session-mas',
     'reveal:nested',

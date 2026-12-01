@@ -134,13 +134,11 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
     "const active=tabs.find(x=>x.classList.contains('theia-mod-active'));"+
     "const r=active?.getBoundingClientRect();"+
     "return {previous:active?{label:active.textContent.trim(),x:r.x+r.width/2,y:r.y+r.height/2}:null};})()");
-  // Package Explorer now belongs to the native Explorer, not a custom Activity Bar.
-  // The view may be persisted as collapsed in an upgraded profile. Activate
-  // the native Explorer container before refreshing/revealing its TreeView;
-  // Theia's generated per-view focus command can resolve without expanding a
-  // restored ViewContainerPart, and synthetic header.click() is inert there.
-  await invoke('workbench.files.action.focusFilesExplorer');
-  await invoke('workbench.view.explorer');
+  // Package Explorer is a native view inside the built-in Explorer.
+  // Open the exact view, not workbench.view.explorer: that command toggles the
+  // entire container and can close it when a restored profile already has it
+  // open. The generated per-view .open command is idempotent.
+  await invoke('skillStudio.packages.open');
   await invoke('skillStudio.refreshPackages');
   let packageExplorerReveal=null;
   for(let attempt=0;attempt<50;attempt++){
@@ -166,7 +164,7 @@ export async function runPackageOverviewAcceptance({command,evalJS,sleep,require
   }
   console.log('STUDIO_PACKAGE_EXPLORER_REVEAL_CHROMIUM',JSON.stringify(packageExplorerReveal));
   if(!packageExplorerReveal?.found||packageExplorerReveal.visibleNodeCount===0)
-    throw Error('Native Package Explorer view did not become visible after its focus command: '+
+    throw Error('Native Package Explorer view did not become visible after its per-view open command: '+
       JSON.stringify(packageExplorerReveal));
   await sleep(200);
   const readTreeRows=()=>evalJS(

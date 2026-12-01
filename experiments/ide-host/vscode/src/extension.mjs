@@ -784,7 +784,7 @@ export async function activate(context){
               report(exampleText.packages);
               // End in the real Package Explorer, not a custom duplicate view.
               let viewOpened=false;
-              for(const id of ["workbench.view.explorer","skillStudio.packages.focus"]){
+              for(const id of ["skillStudio.packages.open","skillStudio.packages.focus"]){
                 try{
                   await vscode.commands.executeCommand(id);
                   viewOpened=true;
@@ -1050,7 +1050,7 @@ export async function activate(context){
   // single-folder workspace is active; never auto-open on unrelated projects.
   void restorePendingExampleProject(vscode,context,{
     revealPackages:async()=>{
-      for(const id of ["workbench.view.explorer","skillStudio.packages.focus"]){
+      for(const id of ["skillStudio.packages.open","skillStudio.packages.focus"]){
         try{await vscode.commands.executeCommand(id);break;}
         catch{/* The alternative is optional. */}
       }
