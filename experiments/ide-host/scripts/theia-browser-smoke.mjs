@@ -1528,34 +1528,42 @@ try{
   for(let attempt=0;attempt<50;attempt++){
     persistedPackageExplorerUi=await evalJS(`(()=>{
       const expected=${JSON.stringify(expectedPackageNames)};
-      const nodes=[...document.querySelectorAll('.theia-TreeNode')];
+      // Scope the assertion to Package Explorer itself. A global TreeNode
+      // query can falsely match the built-in filesystem Explorer.
+      const header=[...document.querySelectorAll('.theia-view-container-part-header')]
+        .find(node=>(node.innerText??node.textContent??'').trim().toLowerCase()==='package explorer'&&
+          node.getBoundingClientRect().width>0&&node.getBoundingClientRect().x>=0);
+      const part=header?.closest('.part');
+      const partRect=part?.getBoundingClientRect();
+      const nodes=[...(part?.querySelectorAll('.theia-TreeNode')??[])];
       const packageNodes=expected.map(name=>{
         const matches=nodes.filter(node=>{
           const text=(node.innerText??node.textContent??'').trim();
           return text===name||text.startsWith(name+'\\n')||text.startsWith(name+' ·');
         });
-        return {name,visible:matches.some(node=>node.getClientRects().length>0),
-          matches:matches.length};
+        return {name,visible:matches.some(node=>{
+          const r=node.getBoundingClientRect();
+          return r.width>0&&r.height>0&&r.x<innerWidth&&r.y<innerHeight&&
+            r.right>0&&r.bottom>0;
+        }),matches:matches.length};
       });
-      const header=[...document.querySelectorAll('.theia-view-container-part-header,.theia-header')]
-        .find(node=>(node.innerText??node.textContent??'').trim()==='Package Explorer');
       const headerRect=header?.getBoundingClientRect();
       return {headerFound:!!header,
         headerVisible:!!headerRect&&headerRect.width>0&&headerRect.height>0,
-        treeNodeCount:nodes.length,
+        partHeight:partRect?.height??null,treeNodeCount:nodes.length,
         packageNodes,
         visiblePackageNames:packageNodes.filter(item=>item.visible).map(item=>item.name)};
     })()`);
-    if(persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
+    if(persistedPackageExplorerUi?.headerFound&&
+       persistedPackageExplorerUi?.headerVisible&&
+       persistedPackageExplorerUi?.visiblePackageNames?.length===3)break;
     await sleep(100);
   }
-  if(requirePackageExplorerVisible&&persistedPackageExplorerUi?.visiblePackageNames?.length!==3)
-    throw Error("Package Explorer did not render all three Skills after same-profile reload: "+
+  if(requirePackageExplorerVisible&&(!persistedPackageExplorerUi?.headerFound||
+      !persistedPackageExplorerUi?.headerVisible||
+      persistedPackageExplorerUi?.visiblePackageNames?.length!==3))
+    throw Error('Package Explorer view did not restore with all three visible Skills after same-profile reload: '+
       JSON.stringify(persistedPackageExplorerUi));
-  console.log(requirePackageExplorerVisible
-    ?"STUDIO_PERSISTED_PACKAGE_EXPLORER_VISIBLE_CHROMIUM"
-    :"STUDIO_PERSISTED_PACKAGE_EXPLORER_PROBE_CHROMIUM",
-    JSON.stringify(persistedPackageExplorerUi));
   if(persistedEvidence.inventory?.state!=="ready"||
      persistedEvidence.inventory?.packages?.length!==3||
      persistedEvidence.activation?.failures?.length||
