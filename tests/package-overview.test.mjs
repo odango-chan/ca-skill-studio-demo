@@ -302,7 +302,7 @@ test('Explorer container activation still exposes the provider when no TreeView 
   const diagnostics=view.getDiagnostics();
   assert.equal(diagnostics.treeViewAvailable,false);
   assert.equal(diagnostics.treeViewRevealAvailable,false);
-  assert.ok(providerReads>0,'per-view open must still activate the registered provider');
+  assert.ok(providerReads>0,'Explorer container activation must expose the registered provider');
   assert.ok(executedCommands.includes('workbench.view.explorer'));
   assert.ok(executedCommands.includes('skillStudio.packages.open'));
   assert.ok(diagnostics.treeReads>0);
