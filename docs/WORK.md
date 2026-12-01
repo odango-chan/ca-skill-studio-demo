@@ -1,7 +1,7 @@
 # Skill Studio 当前工作状态
 
 **Snapshot:** 2026-12-01 · **Current main:** `fe56289293575bdc4006c6a5f7b3d16d72f7cbe6`
-**Deployment:** Last verified Pages deployment is `f38054f5854359e754da5c7e1fca6b740f7242a3`, run [#46598317765](https://github.com/odango-chan/ca-skill-studio-demo/actions/runs/46598317765), artifact `15462921535`. Main advanced to `fe56289293575bdc4006c6a5f7b3d16d72f7cbe6` after PR #306; post-#306 Pages identity is pending verification. Historical checkpoints remain in [WORK-history.md](WORK-history.md); historical PASS never transfers to a new SHA.
+**Deployment:** Current Pages deployment is `fe56289293575bdc4006c6a5f7b3d16d72f7cbe6`, verified by run [#46600617640](https://github.com/odango-chan/ca-skill-studio-demo/actions/runs/46600617640), artifact `15464245562`; `sourceSha` = `workflowSha` = `fe5628`, default host `theia-browser-only`, Classic not published. Historical checkpoints remain in [WORK-history.md](WORK-history.md); historical PASS never transfers to a new SHA.
 
 ## Current product
 
@@ -41,5 +41,5 @@
 
 ## Revision record
 
-- **2026-12-01 — Refreshed the current checkpoint against main `fe5628`.** Sections: merge / deployment identity, current AI surfaces, persistent workspace and open PRs. Reason: record #306 upgrade-test baseline and keep post-merge deployment identity explicit. Author: ChatGPT (GPT-6.2).
+- **2026-12-01 — Refreshed the current checkpoint against deployed main `fe5628`.** Sections: merge / deployment identity, current AI surfaces, persistent workspace and open PRs. Reason: record #306 upgrade-test baseline and verified Pages identity #46600617640. Author: ChatGPT (GPT-6.2).
 - **2026-11-26 — WORK compacted and historical snapshots moved to WORK-history.md.** Historical record retained for traceability; it is not the current state source.
