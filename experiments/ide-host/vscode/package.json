@@ -494,7 +494,7 @@
           "type": "string",
           "default": "deepseek-v4.1-flash",
           "scope": "application",
-          "markdownDescription": "Default model: deepseek-v4.1-flash. Use the AI Authoring Editor Tab's Select Model action to browse the configured Gateway catalog, or enter a custom Model ID here. Selection is saved in application settings."
+          "markdownDescription": "Default model: deepseek-v4.1-flash. Use the AI Change Review panel's Select Model action to browse the configured Gateway catalog, or enter a custom Model ID here. Selection is saved in application settings."
         }
       }
     },

@@ -7,10 +7,10 @@
 ## 当前产品架构
 
 - **固定工作台：** 左侧原生 Source Editor，右侧持久化 Preview Host；Outline / Problems 使用宿主原生视图，Package Explorer 组合 Skills 与 Plugin-managed Dependencies。Markdown 使用 pinned 原生 Markdown extension。不得恢复 Classic 独立工作台或第二套 Source/Preview 编辑组。
-- **语言：** 唯一活动编辑目标为 `connectionagent.io/v1alpha5`。CA-SL v1alpha4 仅保留为规范继承基线和历史材料，不提供兼容编辑或旧项目迁移。
-- **Compiler：** Studio main 当前集成 CA Skill Compiler **v2.0.2**，通过 WASM Worker 执行权威 Check / Build / dependency inspection。v2.1.0 Development Build / Verify 集成尚未完成，跟踪于 [Issue #269](https://github.com/odango-chan/ca-skill-studio-demo/issues/269)。当前 `mas` Owner ToolCatalog 与 `ca-context` Host Context Schema Bundle 不是正式 Interface Package Contract roots；`ca-client` 虽是 Interface Package，但仅用于只读 SBI 查询 Schema IntelliSense，不是 MAS Contract root。Owner / Context roots 必须先按 Compiler v2.1.0 契约正式发布，Studio 不得伪造 manifest 或替代依赖。不得把 Draft PR 或候选分支描述为已发布集成。
-- **内置 Example：** 当前是 OpenAMSM Scheme C 的 Create、Modify、Release 三个真实 CA-SL v1alpha5 Skills，并固定三个项目依赖的 immutable snapshots：MAS Owner ToolCatalog（`mas`）、Host Context Schema Bundle（`ca-context`）和只读 SBI Interface Package（`ca-client`，仅用于查询工具 Schema IntelliSense，不是 MAS Contract root）。Example 及依赖来源以 `site/samples/v1alpha5/files.json` 为准。
-- **AI Authoring：** 独立 AI Authoring Editor Tab；模型输出是不可信提案，必须经 Host Change Set 和 v1alpha5 Patch Engine。模型请求、Apply 和 Compiler 权威检查的当前门禁见 [WORK](docs/WORK.md) 与 [AI Authoring design](docs/design/ai-procedure-authoring.md)。
+- **语言：** 当前部署实现仍是 CA-SL v1alpha5 的遗留基线；不再扩展旧版，也不提供旧版兼容或自动迁移。前向唯一目标为 CA-SL 1.6.0-only，见 [Issue #308](https://github.com/odango-chan/ca-skill-studio-demo/issues/308)。新版编辑器尚未集成。
+- **Compiler：** 当前部署实现仍使用 Compiler v2.0.2；旧 v2.1.0 Development Build 路径已被 1.6.0-only 目标取代。前向目标为 Compiler 3.0.0 API `/2`，见 [Issue #308](https://github.com/odango-chan/ca-skill-studio-demo/issues/308)。Compiler PR #63 已合入 main，但 `/2` DTO / Manifest / Build / Verify 契约尚未正式冻结或发布；Compiler [#62](https://github.com/odango-chan/ca-skill-compiler/issues/62) 的 G0 为 5/8，Studio 尚未集成。不得把 Compiler main merge 当成正式发布。
+- **内置 Example：** 当前部署的 OpenAMSM Scheme C Create / Modify / Release 示例仍是 CA-SL v1alpha5 遗留基线，依赖 immutable snapshots：`mas`、`ca-context`、`ca-client`。它不是 1.6.0 示例；新版本 Example 与正式依赖包接入属于 [Issue #308](https://github.com/odango-chan/ca-skill-studio-demo/issues/308)。
+- **AI Authoring / Chat：** AI Change Review 是提案审阅与 Apply 的编辑面板；模型输出是不可信提案，必须经 Host Change Set 和 v1alpha5 Patch Engine。原生 AI Chat 位于右侧 Theia Sidebar，不是第二套 Workbench / Console 模式。模型请求、Apply 和 Compiler 权威检查见 [WORK](docs/WORK.md) 与 [AI Authoring design](docs/design/ai-procedure-authoring.md)。
 
 ## 在线演示边界
 
